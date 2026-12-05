@@ -1,0 +1,18 @@
+{
+  "_설명": "인터넷 뉴스 수집 방식. 2026-12-05에 각 언론사 robots.txt를 확인해 허용된 경로만 쓴다. method: search(기간 검색 결과 수), daily_sitemap(날짜별 사이트맵의 기사 제목), feed(RSS·뉴스 사이트맵 최근 기사, 수집할 때마다 누적), rank(연합뉴스 날짜별 많이 본 뉴스, 헤드리스 브라우저).",
+  "outlets": [
+    { "id": "yonhap", "name": "연합뉴스", "method": "feed", "feeds": ["https://www.yna.co.kr/rss/news.xml", "https://www.yna.co.kr/rss/industry.xml", "https://www.yna.co.kr/news-sitemap3.xml"] },
+    { "id": "joongang", "name": "중앙일보", "method": "daily_sitemap", "url": "https://www.joongang.co.kr/sitemap/articles/{yyyy}/{yyyymmdd}" },
+    { "id": "hankyung", "name": "한국경제", "method": "search", "url": "https://search.hankyung.com/search/news?query={q}&sort=DATE%2FDESC%2CRANK%2FDESC&period=DATE&area=ALL&sdate={s}&edate={e}", "note": "제목·본문 검색 결과 수" },
+    { "id": "etnews", "name": "전자신문", "method": "feed", "feeds": ["https://rss.etnews.com/04.xml", "https://rss.etnews.com/Section901.xml", "https://rss.etnews.com/Section902.xml"], "note": "검색(search.etnews.com)은 robots.txt 금지" },
+    { "id": "zdnet", "name": "지디넷코리아", "method": "feed", "feeds": ["https://zdnet.co.kr/feed/article_list.xml", "https://zdnet.co.kr/feed/article_list2.xml", "https://feeds.feedburner.com/zdkorea"] },
+    { "id": "mt", "name": "머니투데이", "method": "feed", "feeds": ["https://rss.mt.co.kr/mt_news.xml"], "note": "검색은 robots.txt 금지, 날짜별 사이트맵엔 제목 없음" },
+    { "id": "donga", "name": "동아일보", "method": "feed", "feeds": ["https://rss.donga.com/total.xml", "https://www.donga.com/sitemap/donga-newsmap.xml"], "note": "검색은 robots.txt 금지" },
+    { "id": "viva100", "name": "브릿지경제", "method": "feed", "feeds": ["https://www.viva100.com/rssAll.xml", "https://www.viva100.com/sitemap.xml"], "note": "검색은 robots.txt 금지" }
+  ],
+  "excluded": [
+    { "name": "네이버 뉴스(검색 포함)", "reason": "news.naver.com·search.naver.com robots.txt가 모든 자동 접근 금지. 공식 네이버 검색 API(네이버 API HUB 키)로만 가능" },
+    { "name": "매일경제", "reason": "사이트 전체가 봇 확인 화면(Cloudflare)으로 막혀 있어 robots.txt도 읽을 수 없음. 봇 확인은 넘기지 않음" }
+  ],
+  "yonhapRank": { "sections": ["all", "economy", "society"], "maxDays": 31 }
+}

@@ -24,7 +24,9 @@ writeJson(path.join(dir, '수집결과.json'), r);
 console.log(`\n== 요약 (${((Date.now() - t0) / 1000).toFixed(0)}초) 검색어 ${keywords.join(', ')} / ${start}~${end}`);
 for (const i of r.interest) {
   const extra = i.source === 'youtube' ? ` 조회수 ${i.views} 좋아요 ${i.likes} 댓글 ${i.comments}` : i.opinionTotal !== undefined ? ` 의견 누적 ${i.opinionTotal}` : '';
-  console.log(`[관심도] ${i.source.padEnd(9)} ${i.keyword}: ${i.count ?? '-'}건${extra}`);
+  const label = i.outlet ? `${i.source}/${i.outlet}` : i.source;
+  const rank = i.bestRank ? ` 최고 ${i.bestRank}위` : '';
+  console.log(`[관심도] ${label} ${i.keyword}: ${i.count ?? '-'}건${i.capped ? ' 이상' : ''}${i.partial ? '(누적 시작 전 기간 빠짐)' : ''}${rank}${extra}`);
 }
 const bySrc = {};
 for (const x of r.reactions) bySrc[`${x.source} ${x.keyword}`] = (bySrc[`${x.source} ${x.keyword}`] || 0) + 1;

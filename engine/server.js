@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, RUNS, readJson, config, loadEnv, tallyReasons as tally } from './util.js';
 import { createRun, resumeRegion, cancelHandoff, getStatus, listRuns, startExport, exportStatus, handoffIssueDraft, claudeInfo, maybePublish } from './pipeline.js';
 import { exportCaps } from './export.js';
+import { reviewState, setLabel } from './trends/review.js';
 
 loadEnv();
 const PORT = +(process.env.PORT || 3000);
@@ -75,6 +76,20 @@ async function api(req, res, url) {
         return ps.status === 0 ? send(res, 200, { ok: true, committed: c.status === 0, files }) : send(res, 500, { error: (ps.stderr || c.stderr).slice(0, 300) });
       }
     } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  // v3 대중 동향: 분석 결과 목록·조회, 표본 사람 검토
+  if (p[1] === 'trends') {
+    let raw = ''; try { raw = decodeURIComponent(p[2] || ''); } catch { /* 잘못된 주소 */ }
+    const tid = raw && /^[\w가-힣-]+$/.test(raw) ? raw : null;
+    if (!p[2] && m === 'GET') {
+      const list = fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((d) => d.endsWith('_대중동향') && fs.existsSync(path.join(RUNS, d, '분석결과.json'))).sort().reverse() : [];
+      return send(res, 200, list);
+    }
+    if (!tid || !fs.existsSync(path.join(RUNS, tid))) return send(res, 404, { error: '없는 분석' });
+    const dir = path.join(RUNS, tid);
+    if (!p[3] && m === 'GET') return send(res, 200, readJson(path.join(dir, '분석결과.json')));
+    if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir));
+    if (p[3] === 'review' && m === 'POST') { const b = await readBody(req); try { return send(res, 200, setLabel(dir, Number(b.idx), b.label ?? null, b.reviewer)); } catch (e) { return send(res, 400, { error: e.message }); } }
   }
   if (p[1] === 'git' && p[2] === 'pull' && m === 'POST') { const r = git('pull', '--ff-only'); return send(res, r.status === 0 ? 200 : 500, { out: (r.stdout + r.stderr).slice(0, 500) }); }
   return send(res, 404, { error: 'not found' });
