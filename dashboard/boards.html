@@ -67,6 +67,9 @@
   ol.arts .n { font-weight:bold; color:var(--text-secondary); text-align:right; }
   ol.arts a { color:var(--text-primary); text-decoration:none; } ol.arts li:hover a { color:var(--blue); text-decoration:underline; }
   ol.arts .m { font-size:11px; color:var(--text-secondary); }
+  .lawsum { font-size:13px; margin:4px 0 2px; padding:5px 8px; background:#f6f8fb; border-left:3px solid #257de0; border-radius:4px; }
+  .lawsum .tag { margin:2px 2px 0 0; }
+  ol.lawkeys { margin:8px 0 0; padding-left:20px; font-size:12px; color:#444; } ol.lawkeys li { margin:3px 0; } ol.lawkeys b { color:#191919; }
   #tip { position:fixed; pointer-events:none; background:#1f2933; color:#fff; font-size:12px; padding:6px 9px; border-radius:6px; max-width:320px; z-index:9; display:none; line-height:1.45; }
   @media (max-width:980px) { .kpis { grid-template-columns:repeat(2,1fr); } .row.r21, .row.r11 { grid-template-columns:1fr; } }
 </style>
@@ -178,7 +181,7 @@ function stanceBars(laws, w = 520) {
   laws.forEach((b, i) => {
     const t = sumSent(b.sentiment), y = 22 + i * rowH;
     const { name, who } = lawLabel(b.title);
-    const tip = `${b.title} — 의견 ${b.opinionCount.toLocaleString()}건${t && t.n ? ` · 찬성 ${t.posPct}% · 반대 ${t.negPct}% (판정 ${t.n}건) · 서로 다른 글 기준 찬성 ${t.uPosPct}% · 반대 ${t.uNegPct}%` : ' · 판정 없음'}`;
+    const tip = `${b.title}${b.summary ? ' — ' + b.summary : ''} · 의견 ${b.opinionCount.toLocaleString()}건${t && t.n ? ` · 찬성 ${t.posPct}% · 반대 ${t.negPct}% (판정 ${t.n}건) · 서로 다른 글 기준 찬성 ${t.uPosPct}% · 반대 ${t.uNegPct}%` : ' · 판정 없음'}`;
     s += `<g data-tip="${esc(tip)}" data-url="${esc(b.url)}" style="cursor:pointer"><rect x="0" y="${y - 4}" width="${w}" height="${rowH - 2}" fill="transparent"/>`;
     s += `<text x="${labelW - 8}" y="${y + 9}" text-anchor="end" fill="#191919">${esc(short(name, 15))}</text><text x="${labelW - 8}" y="${y + 21}" text-anchor="end" fill="#666666" font-size="10">${b.opinionCount.toLocaleString()}건${who ? ' · ' + esc(who) + ' 의원 등' : ''}</text>`;
     if (t && t.n) {
@@ -219,7 +222,7 @@ function board() {
   </div>
   <div class="row r11">
     <div class="card"><h2>많이 본 과학기술정책 기사 TOP${R.top}</h2><p class="basis">누르면 기사 원문이 새 탭에서 열립니다.</p><ol class="arts">${A.top.map((a) => `<li data-url="${esc(a.url)}" data-tip="${esc(`${a.title} — 많이 본 뉴스 ${a.days}일, 최고 ${a.bestRank}위 (${a.sections.join('·')})`)}"><span class="n">${a.rank}</span><span><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a><br><span class="m">${esc(a.topic)} · ${a.first}</span></span><span class="m">최고 ${a.bestRank}위</span></li>`).join('')}</ol></div>
-    <div class="card"><h2>과학기술 법령 찬반 TOP${R.top} (의견 수 기준)</h2><p class="legend"><span><i style="background:var(--pos)"></i>찬성</span><span><i style="background:var(--neg)"></i>반대</span><span>제출 건수 기준 · 누르면 입법예고 원문</span></p>${stanceBars(L.top)}</div>
+    <div class="card"><h2>과학기술 법령 찬반 TOP${R.top} (의견 수 기준)</h2><p class="legend"><span><i style="background:var(--pos)"></i>찬성</span><span><i style="background:var(--neg)"></i>반대</span><span>제출 건수 기준 · 누르면 입법예고 원문</span></p>${stanceBars(L.top)}<ol class="lawkeys">${L.top.map((b) => { const { name, who } = lawLabel(b.title); return `<li><b>${esc(name)}${who ? ` (${esc(who)})` : ''}</b> ${esc(b.summary || '핵심 내용 확인 못함')}</li>`; }).join('')}</ol></div>
   </div>`;
 }
 
@@ -279,7 +282,7 @@ function laws() {
   <table><tr><th>순위</th><th>법령</th><th>의견 수</th><th>찬반 (제출 건수 기준)</th><th>서로 다른 글 기준</th></tr>
   ${L.top.map((b) => { const s = sumSent(b.sentiment);
     const detail = s ? s.reasons.slice(0, 8).map((r) => `<b>${r.label === '긍정' ? '찬성' : '반대'} · ${esc(r.reason)}</b> (${r.count}) ${r.quotes.map((q) => `<br><span class="muted">“${esc(q.text)}”</span>`).join('')}`).join('<br>') + `<br><span class="muted">판단 불가·관계없음 ${s.excluded}건은 비율에서 뺐습니다. 의견 ${b.read}건을 읽음(${b.pagesRead}/${b.lastPage}쪽을 고르게 뽑음).</span>` : '판정 없음';
-    return `<tr class="click" data-detail="${esc(detail)}"><td class="num">${b.rank}</td><td><a href="${esc(b.url)}" target="_blank" onclick="event.stopPropagation()">${esc(b.title)}</a><br><span class="muted">${esc(b.source)} · ${esc(b.org || '')} · ${b.status}${b.period ? ` · ${b.period.from}~${b.period.to}` : ''}</span></td><td class="num">${b.opinionCount.toLocaleString()}</td>
+    return `<tr class="click" data-detail="${esc(detail)}"><td class="num">${b.rank}</td><td><a href="${esc(b.url)}" target="_blank" onclick="event.stopPropagation()">${esc(b.title)}</a>${b.summary ? `<div class="lawsum"><b>핵심 내용</b> ${esc(b.summary)}${(b.points || []).length ? `<br>${b.points.map((p) => `<span class="tag">${esc(p)}</span>`).join(' ')}` : ''}</div>` : '<div class="muted">핵심 내용: 원문에서 확인하지 못함</div>'}<span class="muted">${esc(b.source)} · ${esc(b.org || '')} · ${b.status}${b.period ? ` · ${b.period.from}~${b.period.to}` : ''}</span></td><td class="num">${b.opinionCount.toLocaleString()}</td>
     <td>${s && s.n ? `<div class="bar"><span class="pos" style="width:${s.posPct}%"></span><span class="neg" style="width:${s.negPct}%"></span></div>찬성 ${s.posPct}% · 반대 ${s.negPct}% <span class="muted">(${s.n}건)</span>` : '<span class="muted">판정할 의견 없음</span>'}</td>
     <td>${s && s.u ? `찬성 ${s.uPosPct}% · 반대 ${s.uNegPct}% <span class="muted">(${s.u}건)</span>` : '-'}</td></tr>`; }).join('')}</table>
   <p class="muted">행을 누르면 이유 유형과 대표 의견이 보입니다. 파란색 찬성, 빨간색 반대.</p></div>`;

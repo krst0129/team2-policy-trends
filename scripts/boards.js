@@ -12,10 +12,10 @@ import { claudeStatus } from '../engine/claude.js';
 import { gatherTitles, ST } from '../engine/trends/titles.js';
 import { yonhapRanked } from '../engine/trends/popular.js';
 import { buildTopics, classify, classificationSample } from '../engine/trends/topics.js';
-import { scienceLaws } from '../engine/trends/laws.js';
+import { scienceLaws, billContent } from '../engine/trends/laws.js';
 import { judge, summarize } from '../engine/trends/sentiment.js';
 import { drawSample, saveSample } from '../engine/trends/review.js';
-import { coverageBoard, popularityBoard, topArticles, lawBoard, gaps, insights, checkInsight } from '../engine/trends/boards.js';
+import { coverageBoard, popularityBoard, topArticles, lawBoard, gaps, insights, checkInsight, summarizeBills } from '../engine/trends/boards.js';
 import { reportHtml, sumSent, slopeSvg } from '../engine/trends/report.js';
 import { toPdf, toHwpx, exportCaps } from '../engine/export.js';
 
@@ -76,6 +76,14 @@ const judged = await step('6_찬반판정', async () => {
   return out;
 });
 for (const b of laws.top) if (judged[b.id]) b.sentiment = summarize(judged[b.id].judged, judged[b.id].totals);
+// 법령안 핵심 내용 (원문 '제안이유 및 주요내용' → 1~2문장 요약)
+const billInfo = await step('5b_법안내용', async () => {
+  const content = {};
+  for (const b of laws.top) content[b.id] = await billContent(b);
+  const sums = await summarizeBills(laws.top.map((b) => ({ ...b, content: content[b.id] })), log);
+  return Object.fromEntries(laws.top.map((b) => [b.id, { content: content[b.id], ...(sums[b.id] || {}) }]));
+});
+for (const b of laws.top) Object.assign(b, billInfo[b.id] || {});
 
 // 현황
 const coverage = coverageBoard(classified.docs, topicSet.topics, TOP);
@@ -101,7 +109,7 @@ const facts = {
   대중관심: { 순위기사: popularity.rankedRows, 과학기술정책기사: popularity.stRows, TOP10: popularity.top.map((r) => ({ 주제: r.name, 순위: r.rank, 점수: r.points, 비중: r.share, 최고순위: r.bestRank, 오른날: r.days })) },
   순위차이: G.filter((g) => g.coverageRank <= TOP || (g.popularityRank && g.popularityRank <= TOP)).map((g) => ({ 주제: g.name, 보도순위: g.coverageRank, 관심순위: g.popularityRank, 보도비중: g.coverageShare, 관심비중: g.popularityShare, 차이: g.shareGap })),
   많이본기사: articles.top.slice(0, 5).map((a) => ({ 제목: a.title, 주제: a.topic, 최고순위: a.bestRank, 오른날: a.days })),
-  법령: lawsBoard.top.map((b) => { const s = sumSent(b.sentiment); return { 법령: b.title, 의견수: b.opinionCount, 상태: b.status, 찬성: s?.posPct ?? null, 반대: s?.negPct ?? null, 서로다른글_찬성: s?.uPosPct ?? null, 서로다른글_반대: s?.uNegPct ?? null, 주요이유: s?.reasons.slice(0, 3).map((r) => `${r.label === '긍정' ? '찬성' : '반대'}:${r.reason}`) }; }),
+  법령: lawsBoard.top.map((b) => { const s = sumSent(b.sentiment); return { 법령: b.title, 핵심내용: b.summary, 의견수: b.opinionCount, 상태: b.status, 찬성: s?.posPct ?? null, 반대: s?.negPct ?? null, 서로다른글_찬성: s?.uPosPct ?? null, 서로다른글_반대: s?.uNegPct ?? null, 주요이유: s?.reasons.slice(0, 3).map((r) => `${r.label === '긍정' ? '찬성' : '반대'}:${r.reason}`) }; }),
 };
 const ins = (await step('7_시사점', () => insights(facts, log))).map((x) => checkInsight(x, facts)); // 저장된 시사점도 매번 다시 검사
 

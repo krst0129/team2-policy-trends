@@ -102,7 +102,7 @@ ${A.top.map((a) => tr([a.rank, `<a href="${esc(a.url)}">${esc(a.title)}</a>`, es
 <h2>6. 과학기술 법령 찬반 TOP10 (의견 수 기준)</h2>
 <p class="muted">${esc(Lw.basis)} 대상 법령 ${Lw.totalLaws}건, 의견 ${Lw.totalOpinions.toLocaleString()}건. '의견 수'는 제출 건수이며 한 사람이 여러 번 낼 수 있다.</p>
 <table>${th(['순위', '법령', '의견 수', '찬반', '주요 이유'])}
-${Lw.top.map((b) => { const s = sumSent(b.sentiment); return tr([b.rank, `<a href="${esc(b.url)}">${esc(b.title)}</a><br><span class="muted">${esc(b.source)} · ${esc(b.org || '')} · ${b.status}${b.period ? ` · ${b.period.from}~${b.period.to}` : ''}</span>`, b.opinionCount.toLocaleString() + `<br><span class="muted">${b.read}건 읽음(${b.pagesRead}/${b.lastPage}쪽)</span>`, stanceBar(s), s ? s.reasons.slice(0, 3).map((r) => `${r.label === '긍정' ? '찬성' : '반대'}: ${esc(r.reason)} (${r.count})${r.quotes[0] ? `<br><span class="muted">“${esc(r.quotes[0].text)}”</span>` : ''}`).join('<br>') : '']); }).join('')}</table>
+${Lw.top.map((b) => { const s = sumSent(b.sentiment); return tr([b.rank, `<a href="${esc(b.url)}">${esc(b.title)}</a>${b.summary ? `<br><b>핵심 내용</b> ${esc(b.summary)}` : ''}<br><span class="muted">${esc(b.source)} · ${esc(b.org || '')} · ${b.status}${b.period ? ` · ${b.period.from}~${b.period.to}` : ''}</span>`, b.opinionCount.toLocaleString() + `<br><span class="muted">${b.read}건 읽음(${b.pagesRead}/${b.lastPage}쪽)</span>`, stanceBar(s), s ? s.reasons.slice(0, 3).map((r) => `${r.label === '긍정' ? '찬성' : '반대'}: ${esc(r.reason)} (${r.count})${r.quotes[0] ? `<br><span class="muted">“${esc(r.quotes[0].text)}”</span>` : ''}`).join('<br>') : '']); }).join('')}</table>
 ${pageBreak}
 <h2>7. 방법과 한계</h2>
 <ul>

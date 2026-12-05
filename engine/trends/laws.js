@@ -143,3 +143,18 @@ export async function scienceLaws({ start, end, top = 10, maxPages = 12 }, log =
   }
   return { all, top: picked };
 }
+
+// 법령안의 '제안이유 및 주요내용'(국회) / '개정·제정이유, 주요내용'(정부) 원문 앞부분
+export async function billContent(b) {
+  const { status, text } = await politeFetch(b.url, DELAY);
+  if (status !== 200) return '';
+  if (b.source === 'assembly') {
+    const m = text.match(/<h4>제안이유 및 주요내용<\/h4>\s*<div class="desc">([\s\S]*?)<\/div>/);
+    return m ? clean(m[1].replace(/<br\s*\/?>/g, ' ')).replace(/^제안이유 및 주요내용\s*/, '').slice(0, 2000) : '';
+  }
+  const t = clean(text.replace(/<br\s*\/?>|<\/p>/g, ' '));
+  const i = t.search(/1\.\s*(개정|제정)이유/);
+  if (i < 0) return '';
+  const j = t.slice(i).search(/\d\.\s*의견\s*제출/);
+  return t.slice(i, j > 0 ? i + j : i + 2000).slice(0, 2000);
+}

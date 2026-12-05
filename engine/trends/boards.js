@@ -80,7 +80,7 @@ export function lawBoard(all, topLaws) {
     basis: '최근 6개월 입법예고된 과학기술 관련 법령(국회 과방위 소관 법안, 과기정통부·우주항공청·원안위 정부 입법예고)의 의견 수 순위. 찬반은 의견 글을 고르게 뽑아 AI가 판정.',
     totalLaws: all.length, totalOpinions: all.reduce((s, b) => s + b.opinionCount, 0),
     top: topLaws.map((b, i) => ({ rank: i + 1, title: b.title, source: b.source === 'assembly' ? '국회입법예고' : '국민참여입법센터', org: b.committee || b.ministry, url: b.url,
-      status: b.status, period: b.period, opinionCount: b.opinionCount, views: b.views ?? null, pagesRead: b.pagesRead, lastPage: b.lastPage, read: b.opinions?.length || 0, sentiment: b.sentiment || null })),
+      status: b.status, period: b.period, summary: b.summary || '', points: b.points || [], excerpt: (b.content || '').slice(0, 300), opinionCount: b.opinionCount, views: b.views ?? null, pagesRead: b.pagesRead, lastPage: b.lastPage, read: b.opinions?.length || 0, sentiment: b.sentiment || null })),
   };
 }
 
@@ -125,4 +125,26 @@ ${JSON.stringify(facts)}
     }
     return out;
   } catch (e) { log(`시사점 작성 실패: ${e.message}`); return []; }
+}
+
+// 법령안 핵심 내용 요약: 법안 원문의 '제안이유 및 주요내용'만 근거로 1~2문장. 원문이 없으면 요약하지 않는다.
+export async function summarizeBills(bills, log = () => {}) {
+  const items = bills.map((b, i) => ({ i, title: b.title, text: b.content || '' })).filter((x) => x.text);
+  if (!items.length) return {};
+  const prompt = `너는 법률 문서를 쉽게 풀어 쓰는 연구 보조원이다. 아래 법령안마다 원문(제안이유 및 주요내용)만 근거로 정리하라.
+- summary: 이 법령안이 **무엇을 어떻게 바꾸는지** 1~2문장(80자 안팎). 일반 시민이 찬반을 판단할 수 있게 구체적으로(누구에게 무슨 의무·권한·제한이 생기는지).
+- points: 핵심 조항 2~3개, 각 30자 이내 명사구.
+- 원문에 없는 내용·평가·추측은 쓰지 마라.
+
+법령안(JSON):
+${JSON.stringify(items)}
+
+출력은 JSON 배열만: [{"i":0,"summary":"...","points":["..."]}]`;
+  try {
+    const raw = extractJson((await runClaude(prompt, { maxTurns: 2, timeoutMs: 8 * 60 * 1000 })).text);
+    const out = {};
+    for (const x of Array.isArray(raw) ? raw : []) if (bills[x.i]) out[bills[x.i].id] = { summary: String(x.summary || '').slice(0, 200), points: (x.points || []).map((p) => String(p).slice(0, 40)).slice(0, 3) };
+    log(`법령안 핵심 내용 요약 ${Object.keys(out).length}건`);
+    return out;
+  } catch (e) { log(`법령안 요약 실패: ${e.message}`); return {}; }
 }
