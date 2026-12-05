@@ -1,5 +1,5 @@
 // 표본 사람 검토: AI 판정 글 중 표본을 뽑아 사람이 AI 판정을 보지 않고 다시 판정한다.
-// 일치율 = 사람 판정과 AI 판정이 같은 건수 ÷ 사람이 판정한 건수.
+// 검토자마다 따로 저장해, 검토자별 AI 일치율과 검토자끼리의 일치율(일치율·kappa)을 함께 낸다.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson } from '../util.js';
@@ -19,36 +19,113 @@ export function drawSample(judgedByPolicy, n = 30, seed = 20261205) {
   return out.map((x, i) => ({ idx: i, policy: x.policy, source: x.source, text: x.text, url: x.url, ai: x.label, aiReason: x.reason }));
 }
 
-// 파일: 원자료/표본.json(글 원문 포함, GitHub 제외) + 표본검토.json(사람 판정만, 올려도 됨)
+// 파일
+// - 원자료/표본.json: 글 원문 포함, GitHub에 올리지 않는다.
+// - 표본검토/<검토자>.json: 검토자 한 사람의 판정만 담는다. 검토자마다 파일이 달라 서로 덮어쓰지 않고,
+//   다른 PC에서 판정한 파일도 이 폴더에 넣기만 하면 합쳐진다. 원문이 없어 올려도 된다.
+// - 표본검토.json: 예전 형식(검토자 구분 없음). 읽기만 하고, 그 검토자 이름(없으면 '이전 검토')으로 보여 준다.
 export const sampleFile = (runDir) => path.join(runDir, '원자료', '표본.json');
-export const reviewFile = (runDir) => path.join(runDir, '표본검토.json');
+export const reviewDir = (runDir) => path.join(runDir, '표본검토');
+export const legacyReviewFile = (runDir) => path.join(runDir, '표본검토.json');
+
+const LABELS = ['긍정', '부정', '제외'];
+
+// 검토자 이름 → 파일 이름. 글자·숫자·한글·-·_ 만 남긴다(경로 이동 방지).
+export function reviewerKey(name = '') {
+  const k = String(name).trim().replace(/\s+/g, '_').replace(/[^\w가-힣-]/g, '').slice(0, 40);
+  if (!k) throw new Error('검토자 이름이 필요합니다');
+  return k;
+}
+const reviewerFile = (runDir, key) => path.join(reviewDir(runDir), key + '.json');
 
 export function saveSample(runDir, sample) {
   fs.mkdirSync(path.dirname(sampleFile(runDir)), { recursive: true });
   writeJson(sampleFile(runDir), sample);
-  if (!fs.existsSync(reviewFile(runDir))) writeJson(reviewFile(runDir), { labels: {} });
+  fs.mkdirSync(reviewDir(runDir), { recursive: true });
 }
 
-// 검토 화면에 보낼 것: AI 판정은 사람이 판정한 건에만 보여 준다
-export function reviewState(runDir) {
+// 모든 검토자의 판정: { 검토자: { 표본번호: 판정 } }
+export function loadAllLabels(runDir) {
+  const all = {};
+  const old = readJson(legacyReviewFile(runDir), null);
+  if (old?.labels && Object.keys(old.labels).length) {
+    let k = '이전_검토';
+    try { if (old.reviewer) k = reviewerKey(old.reviewer); } catch { /* 이름을 쓸 수 없으면 기본 이름 */ }
+    all[k] = { ...old.labels };
+  }
+  const dir = reviewDir(runDir);
+  if (fs.existsSync(dir)) {
+    for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
+      const r = readJson(path.join(dir, f), null);
+      const k = f.slice(0, -5);
+      if (r?.labels) all[k] = { ...r.labels }; // 같은 검토자의 새 파일이 있으면 예전 형식 판정 대신 쓴다(새 파일은 처음 만들 때 예전 판정을 이어받음)
+    }
+  }
+  return all;
+}
+
+// 검토 화면에 보낼 것
+// - 글 목록에는 '지금 검토자'의 판정만 넣고, AI 판정은 그 검토자가 판정한 글에만 보여 준다.
+// - 다른 검토자의 글별 판정은 보내지 않는다(서로 보지 않고 판정하도록). 일치율 숫자만 보낸다.
+export function reviewState(runDir, reviewer = '') {
   const sample = readJson(sampleFile(runDir), []);
-  const { labels = {} } = readJson(reviewFile(runDir), { labels: {} });
-  const items = sample.map((s) => ({ idx: s.idx, policy: s.policy, source: s.source, text: s.text, url: s.url, human: labels[s.idx] || null, ...(labels[s.idx] && { ai: s.ai, aiReason: s.aiReason }) }));
-  return { items, ...agreement(sample, labels) };
+  const all = loadAllLabels(runDir);
+  let me = null;
+  try { me = reviewer ? reviewerKey(reviewer) : null; } catch { me = null; }
+  const mine = (me && all[me]) || {};
+  const items = sample.map((s) => ({ idx: s.idx, policy: s.policy, source: s.source, text: s.text, url: s.url, human: mine[s.idx] || null, ...(mine[s.idx] && { ai: s.ai, aiReason: s.aiReason }) }));
+  return { items, reviewer: me, total: sample.length, target: 80, ...agreementReport(sample, all) };
 }
 
 export function setLabel(runDir, idx, label, reviewer = '') {
-  if (!['긍정', '부정', '제외', null].includes(label)) throw new Error('판정은 긍정·부정·제외 중 하나');
-  const r = readJson(reviewFile(runDir), { labels: {} });
+  if (![...LABELS, null].includes(label)) throw new Error('판정은 긍정·부정·제외 중 하나');
+  const key = reviewerKey(reviewer);
+  const sample = readJson(sampleFile(runDir), []);
+  if (!sample.some((s) => s.idx === idx)) throw new Error('없는 표본 번호');
+  const f = reviewerFile(runDir, key);
+  const r = readJson(f, null) || { reviewer: String(reviewer).trim(), labels: { ...(loadAllLabels(runDir)[key] || {}) } }; // 예전 형식 판정 이어받기
   if (label === null) delete r.labels[idx]; else r.labels[idx] = label;
-  r.reviewer = reviewer || r.reviewer || '';
   r.updatedAt = new Date().toISOString();
-  writeJson(reviewFile(runDir), r);
-  return reviewState(runDir);
+  writeJson(f, r);
+  return reviewState(runDir, reviewer);
 }
 
-export function agreement(sample, labels) {
-  const done = sample.filter((s) => labels[s.idx]);
-  const same = done.filter((s) => labels[s.idx] === s.ai).length;
-  return { total: sample.length, reviewed: done.length, agree: same, agreementPct: done.length ? Math.round((same / done.length) * 1000) / 10 : null, target: 80 };
+// 비율의 95% 신뢰구간(Wilson). 표본이 작을 때도 0~100% 안에 머문다.
+export function wilson(k, n, z = 1.96) {
+  if (!n) return null;
+  const p = k / n, d = 1 + z * z / n;
+  const c = (p + z * z / (2 * n)) / d, h = (z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d;
+  const pct = (x) => Math.round(x * 1000) / 10;
+  return [pct(Math.max(0, c - h)), pct(Math.min(1, c + h))];
+}
+
+// Cohen's kappa: 우연히 같을 확률을 뺀 일치도. 1 = 완전 일치, 0 = 우연 수준.
+export function cohenKappa(pairs) {
+  const n = pairs.length;
+  if (!n) return null;
+  const po = pairs.filter(([a, b]) => a === b).length / n;
+  const pe = LABELS.reduce((s, l) => s + (pairs.filter(([a]) => a === l).length / n) * (pairs.filter(([, b]) => b === l).length / n), 0);
+  if (pe === 1) return null; // 둘 다 한 가지로만 판정해 계산할 수 없음
+  return Math.round(((po - pe) / (1 - pe)) * 100) / 100;
+}
+
+function rate(pairs) {
+  const agree = pairs.filter(([a, b]) => a === b).length;
+  return { compared: pairs.length, agree, agreementPct: pairs.length ? Math.round((agree / pairs.length) * 1000) / 10 : null, ci95: wilson(agree, pairs.length), kappa: cohenKappa(pairs) };
+}
+
+// 검토자별 'AI와의 일치율'과 검토자 두 사람씩 '사람끼리의 일치율'
+export function agreementReport(sample, all) {
+  const names = Object.keys(all);
+  const reviewers = names.map((name) => {
+    const L = all[name];
+    const pairs = sample.filter((s) => L[s.idx]).map((s) => [L[s.idx], s.ai]);
+    return { name, reviewed: pairs.length, ...rate(pairs) };
+  });
+  const between = [];
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) {
+    const A = all[names[i]], B = all[names[j]];
+    between.push({ a: names[i], b: names[j], ...rate(sample.filter((s) => A[s.idx] && B[s.idx]).map((s) => [A[s.idx], B[s.idx]])) });
+  }
+  return { reviewers, between };
 }
