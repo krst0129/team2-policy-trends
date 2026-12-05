@@ -37,13 +37,14 @@ async function palSearch(kw, log) {
   return found;
 }
 
-export async function assembly({ keywords, start, end }, log) {
+// listOnly: 의견 본문은 받지 않고 목록의 의견 수만 쓴다(후보가 많은 1단계 순위용)
+export async function assembly({ keywords, start, end, listOnly = false }, log) {
   const interest = [], reactions = [];
   for (const kw of keywords) {
     const bills = (await palSearch(kw, log)).slice(0, MAX_BILLS);
     let n = 0;
     const capped = [];
-    for (const b of bills) {
+    for (const b of listOnly ? [] : bills) {
       const billUrl = palView(b);
       const seenNo = new Set(); // 같은 쪽이 다시 오면 멈춘다
       for (let page = 1; page <= MAX_OPN_PAGES; page++) {
@@ -69,8 +70,9 @@ export async function assembly({ keywords, start, end }, log) {
     if (capped.length) log(`국회입법예고 [${kw}]: 의견 ${MAX_OPN_PAGES}쪽 한도에 걸린 법안 ${capped.length}건 — 그 법안의 기간 앞부분 의견은 빠짐`);
     interest.push({ source: 'assembly', keyword: kw, cappedBills: capped, count: bills.length, countBasis: '검색어와 맞는 입법예고 법안 수',
       opinionTotal: bills.reduce((s, b) => s + (b.opinionCount ?? 0), 0),
+      currentOpinions: bills.filter((b) => !b.closed).reduce((s, b) => s + (b.opinionCount ?? 0), 0), // 지금 입법예고 중인 법안의 누적 의견 수
       items: bills.map((b) => ({ title: b.title, url: palView(b), committee: b.committee, opinionCount: b.opinionCount, status: b.closed ? '종료' : '진행 중' })) });
-    log(`국회입법예고 [${kw}]: 법안 ${bills.length}건, 기간 내 의견 ${n}건`);
+    log(`국회입법예고 [${kw}]: 법안 ${bills.length}건${listOnly ? '' : `, 기간 내 의견 ${n}건`}`);
   }
   return { interest, reactions };
 }
@@ -78,7 +80,7 @@ export async function assembly({ keywords, start, end }, log) {
 // ---------- 국민참여입법센터 (정부 입법예고) ----------
 const LM = 'https://opinion.lawmaking.go.kr/gcom/ogLmPp';
 
-export async function lawmaking({ keywords, start, end }, log) {
+export async function lawmaking({ keywords, start, end, listOnly = false }, log) {
   const interest = [], reactions = [];
   for (const kw of keywords) {
     const words = kw.split(/\s+/).filter(Boolean);
@@ -91,11 +93,12 @@ export async function lawmaking({ keywords, start, end }, log) {
       if (!m || !matchKeyword(m[2], kw)) continue;
       const ministry = clean(tr.match(/data-th="소관부처[^"]*">\s*<p>([\s\S]*?)<\/p>/)?.[1] || '');
       const cnt = tr.match(/myOpn\?opnOpYn=Y&[^"]*"[^>]*>(\d+)<\/a>/)?.[1];
-      notices.push({ id: m[1], title: clean(m[2]), ministry, opinionCount: cnt ? Number(cnt) : 0 });
+      const left = clean(tr.match(/data-th="입법의견 남은 기간">([\s\S]*?)<\/td>/)?.[1] || '');
+      notices.push({ id: m[1], title: clean(m[2]), ministry, opinionCount: cnt ? Number(cnt) : 0, ongoing: /\d+\s*일/.test(left) });
     }
     const picked = notices.slice(0, MAX_BILLS);
     let n = 0, dup = 0;
-    for (const nt of picked) {
+    for (const nt of listOnly ? [] : picked) {
       const seen = new Set();
       for (let page = 1; page <= MAX_OPN_PAGES; page++) {
         const r = await politeFetch(`${LM}/${nt.id}/myOpn?opnOpYn=Y&pageIndex=${page}`, DELAY);
@@ -120,7 +123,8 @@ export async function lawmaking({ keywords, start, end }, log) {
     }
     interest.push({ source: 'lawmaking', keyword: kw, count: picked.length, countBasis: '검색어와 맞는 정부 입법예고 수',
       opinionTotal: picked.reduce((s, x) => s + x.opinionCount, 0),
-      items: picked.map((x) => ({ title: x.title, url: `${LM}/${x.id}`, ministry: x.ministry, opinionCount: x.opinionCount })) });
+      currentOpinions: picked.filter((x) => x.ongoing).reduce((s, x) => s + x.opinionCount, 0),
+      items: picked.map((x) => ({ title: x.title, url: `${LM}/${x.id}`, ministry: x.ministry, opinionCount: x.opinionCount, status: x.ongoing ? '진행 중' : '종료' })) });
     log(`국민참여입법센터 [${kw}]: 입법예고 ${picked.length}건, 기간 내 의견 ${n}건(같은 글 반복 ${dup}건 별도 집계)`);
   }
   return { interest, reactions };

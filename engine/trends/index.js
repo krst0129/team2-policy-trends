@@ -22,13 +22,14 @@ export const TREND_SOURCES = {
   clien:     { name: '클리앙', fn: clien, off: true },
 };
 
-export async function collectTrends({ keywords, start, end, sources = Object.keys(TREND_SOURCES).filter((k) => !TREND_SOURCES[k].off) }, log = console.log) {
+// listOnly: 입법예고 의견 본문을 받지 않고 목록의 의견 수만 쓴다(후보가 많은 1단계용)
+export async function collectTrends({ keywords, start, end, listOnly = false, sources = Object.keys(TREND_SOURCES).filter((k) => !TREND_SOURCES[k].off) }, log = console.log) {
   const out = { collectedAt: new Date().toISOString(), keywords, start, end, interest: [], reactions: [], skipped: [], meta: {} };
   for (const id of sources) {
     const s = TREND_SOURCES[id];
     if (!s) { out.skipped.push({ source: id, reason: '알 수 없는 출처' }); continue; }
     try {
-      const r = await s.fn({ keywords, start, end }, log);
+      const r = await s.fn({ keywords, start, end, listOnly }, log);
       if (r.skipped) { out.skipped.push({ source: s.name, reason: r.skipped }); continue; }
       out.interest.push(...(r.interest || []));
       out.reactions.push(...(r.reactions || []));
