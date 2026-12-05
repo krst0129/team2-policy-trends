@@ -12,7 +12,7 @@ const today = new Date().toISOString().slice(0, 10);
 const keywords = arg('keywords', 'R&D 예산').split(',').map((s) => s.trim()).filter(Boolean);
 const start = arg('start', new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
 const end = arg('end', today);
-const sources = arg('sources', Object.keys(TREND_SOURCES).join(',')).split(',');
+const sources = arg('sources', Object.keys(TREND_SOURCES).filter((k) => !TREND_SOURCES[k].off).join(',')).split(',');
 
 const t0 = Date.now();
 const r = await collectTrends({ keywords, start, end, sources }, (m) => console.log('  ' + m));

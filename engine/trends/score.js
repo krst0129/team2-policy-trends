@@ -3,9 +3,7 @@
 // - 종합 점수 = 수집된 지표 점수의 평균. 수집 불가(키 없음·오류) 지표는 0점으로 넣지 않고 평균에서 뺀다.
 
 export const INDICATORS = [
-  { id: 'yt_views', name: '유튜브 조회수', from: (I) => sumOf(I, 'youtube', 'views') },
-  { id: 'yt_likes', name: '유튜브 좋아요 수', from: (I) => sumOf(I, 'youtube', 'likes') },
-  { id: 'yt_comments', name: '유튜브 댓글 수', from: (I) => sumOf(I, 'youtube', 'comments') },
+  // 유튜브 지표(조회수·좋아요·댓글)는 분석 대상에서 뺐다(2026-12-05)
   { id: 'yonhap_rank', name: "연합뉴스 '많이 본 뉴스' 등장 횟수", from: (I) => { const x = I.filter((i) => i.source === 'yonhap_rank'); return x.length ? x.reduce((s, i) => s + i.items.length, 0) : null; } },
   { id: 'coverage', name: '보도량(언론사·정책브리핑 기사 수 합)', from: (I) => { const x = I.filter((i) => ['news', 'hellodd', 'koreakr'].includes(i.source) && Number.isFinite(i.count)); return x.length ? x.reduce((s, i) => s + i.count, 0) : null; } },
   { id: 'opinions', name: '입법예고 의견 수(기간 내)', from: (I, R) => { const x = I.filter((i) => ['assembly', 'lawmaking'].includes(i.source)); return x.length ? R.filter((r) => ['assembly', 'lawmaking'].includes(r.source)).reduce((s, r) => s + (r.repeats || 1), 0) : null; } },
