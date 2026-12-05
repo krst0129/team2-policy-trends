@@ -75,10 +75,12 @@ for (const p of top) {
     return seen.has(k) ? false : seen.add(k);
   });
   p.opinionsInPeriod = R.reduce((s, r) => s + (r.repeats || 1), 0);
+  // 의견 쪽 수 한도에 걸린 법안이 있으면 기간 앞부분 의견이 빠졌다고 표시(채림 리뷰 #16-5)
+  p.opinionsCappedBills = [...new Set(stage2.interest.filter((i) => p.keywords.includes(i.keyword)).flatMap((i) => i.cappedBills || []))];
   if (!R.length) { log(`판정 건너뜀(기간 내 의견 없음): ${p.name}`); continue; }
   const j = await judge({ policy: p.name, reactions: R, maxPerSource: +arg('per-source', 60), log });
   judgedByPolicy[p.id] = j.judged;
-  sentiment[p.id] = summarize(j.judged);
+  sentiment[p.id] = summarize(j.judged, j.totals);
   judgeMeta[p.id] = { totalTexts: j.totalTexts, totalSubmissions: j.totalSubmissions, sampled: j.sampled };
   if (j.failed) { log('Claude Code 인증 문제로 판정 중단 — 로그인 후 --from 으로 다시 실행하세요'); break; }
 }

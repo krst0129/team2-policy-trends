@@ -13,16 +13,23 @@ function sourceCount(list) {
   const vals = list.map((i) => i.count).filter(Number.isFinite);
   return vals.length ? Math.max(...vals) : null;
 }
-function groupSum(I, sources) {
+function groupCounts(I, sources) {
   const groups = {};
-  for (const i of I.filter((x) => sources.includes(x.source))) (groups[i.source + '|' + (i.outlet || '')] ||= []).push(i);
-  const vals = Object.values(groups).map(sourceCount).filter((v) => v !== null);
+  for (const i of I.filter((x) => sources.includes(x.source))) (groups[i.outlet || SRC_NAME[i.source] || i.source] ||= []).push(i);
+  return Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, sourceCount(list)]).filter(([, v]) => v !== null));
+}
+function groupSum(I, sources) {
+  const vals = Object.values(groupCounts(I, sources));
   return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
 }
+const SRC_NAME = { hellodd: '헬로디디', koreakr: '정책브리핑', msit: '과기정통부' };
+const NEWS = ['news', 'hellodd', 'koreakr'];
 
 export const INDICATORS = [
   { id: 'yonhap_rank', name: "연합뉴스 '많이 본 뉴스' 등장 횟수", from: (I) => { const x = I.filter((i) => i.source === 'yonhap_rank'); return x.length ? uniqBy(x.flatMap((i) => i.items), (h) => h.date + h.section + h.url).length : null; } },
-  { id: 'coverage', name: '언론 보도량(언론사별 기사 수 합)', from: (I) => groupSum(I, ['news', 'hellodd', 'koreakr']) },
+  // 보도량: 언론사마다 셈 방식이 달라(한국경제는 본문 포함 검색 결과 수, 나머지는 제목 일치) 그냥 더하면 한 곳이 점수를 정한다.
+  // 값은 합으로 보여 주되, 점수는 언론사별로 0~100을 매긴 뒤 평균한다(채림 리뷰 #16-2).
+  { id: 'coverage', name: '언론 보도량(언론사별 점수 평균)', perOutlet: true, from: (I) => groupSum(I, NEWS) },
   { id: 'msit', name: '과기정통부 보도자료 수', from: (I) => groupSum(I, ['msit']) },
   { id: 'opinions', name: '진행 중 입법예고의 국민 의견 수', from: (I) => {
     const x = I.filter((i) => ['assembly', 'lawmaking'].includes(i.source));
@@ -39,19 +46,26 @@ export function rankPolicies(collection, policies) {
     const I = collection.interest.filter((i) => p.keywords.includes(i.keyword));
     const values = Object.fromEntries(INDICATORS.map((ind) => [ind.id, ind.from(I)]));
     const flags = { capped: I.some((i) => i.capped), partial: I.some((i) => i.partial) };
-    return { id: p.id, name: p.name, keywords: p.keywords, auto: p.auto, evidence: p.evidence, values, flags };
+    return { id: p.id, name: p.name, keywords: p.keywords, auto: p.auto, evidence: p.evidence, values, coverageByOutlet: groupCounts(I, NEWS), flags };
   });
   const used = INDICATORS.filter((ind) => rows.some((r) => r.values[ind.id] !== null));
   const unavailable = INDICATORS.filter((ind) => !used.includes(ind)).map((ind) => ind.name);
+  const norm = (v, vs) => { const min = Math.min(...vs), max = Math.max(...vs); return max === min ? (v > 0 ? 100 : 0) : ((v - min) / (max - min)) * 100; };
+  const outlets = [...new Set(rows.flatMap((r) => Object.keys(r.coverageByOutlet)))];
   for (const ind of used) {
     const vs = rows.map((r) => r.values[ind.id]).filter((v) => v !== null);
-    const min = Math.min(...vs), max = Math.max(...vs);
     for (const r of rows) {
       const v = r.values[ind.id];
-      (r.scores ||= {})[ind.id] = v === null ? null : max === min ? (v > 0 ? 100 : 0) : Math.round(((v - min) / (max - min)) * 1000) / 10;
+      let sc = v === null ? null : norm(v, vs);
+      if (ind.perOutlet && v !== null) { // 언론사별 점수의 평균
+        const per = outlets.map((o) => { const ov = rows.map((x) => x.coverageByOutlet[o]).filter((x) => x !== undefined); const mine = r.coverageByOutlet[o]; return mine === undefined || !ov.length ? null : norm(mine, ov); }).filter((x) => x !== null);
+        sc = per.length ? per.reduce((a, b) => a + b, 0) / per.length : null;
+      }
+      (r.scores ||= {})[ind.id] = sc === null ? null : Math.round(sc * 10) / 10;
     }
-    const sorted = [...rows].filter((r) => r.values[ind.id] !== null).sort((a, b) => b.values[ind.id] - a.values[ind.id]);
-    sorted.forEach((r, i) => { (r.ranks ||= {})[ind.id] = i > 0 && sorted[i - 1].values[ind.id] === r.values[ind.id] ? sorted[i - 1].ranks[ind.id] : i + 1; });
+    // 지표별 순위는 점수 기준(보도량은 언론사별 평균 점수, 나머지는 값과 같은 순서)
+    const sorted = [...rows].filter((r) => r.scores[ind.id] !== null).sort((a, b) => b.scores[ind.id] - a.scores[ind.id]);
+    sorted.forEach((r, i) => { (r.ranks ||= {})[ind.id] = i > 0 && sorted[i - 1].scores[ind.id] === r.scores[ind.id] ? sorted[i - 1].ranks[ind.id] : i + 1; });
   }
   for (const r of rows) {
     const s = used.map((ind) => r.scores?.[ind.id]).filter((v) => v !== null && v !== undefined);
@@ -64,6 +78,6 @@ export function rankPolicies(collection, policies) {
     policies: rows,
     indicators: used.map(({ id, name }) => ({ id, name })),
     unavailable,
-    formula: '정책마다 검색어 중 하나라도 맞는 기사·보도자료·법안을 한 번씩 센다. 지표 점수 = (값 − 후보 정책 중 최솟값) ÷ (최댓값 − 최솟값) × 100. 종합 점수 = 수집된 지표 점수의 평균. 수집 불가 지표(' + (unavailable.join(', ') || '없음') + ')는 평균에서 뺐다.',
+    formula: '정책마다 검색어 중 하나라도 맞는 기사·보도자료·법안을 한 번씩 센다. 지표 점수 = (값 − 후보 정책 중 최솟값) ÷ (최댓값 − 최솟값) × 100. 보도량은 언론사마다 셈 방식이 달라 언론사별로 이 점수를 낸 뒤 평균한다. 종합 점수 = 수집된 지표 점수의 평균. 수집 불가 지표(' + (unavailable.join(', ') || '없음') + ')는 평균에서 뺐다.',
   };
 }

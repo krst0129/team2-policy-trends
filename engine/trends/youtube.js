@@ -72,8 +72,9 @@ export async function youtube({ keywords, start, end }, log) {
     // 3) 조회수 상위 영상의 댓글 (관련도순 상위). 같은 영상은 한 번만 받는다.
     for (const v of items.filter((x) => (x.comments ?? 0) > 0).slice(0, lim.commentVideosPerKeyword)) {
       if (commented.has(v._id)) { // 다른 검색어에서 이미 받은 영상: 다시 요청하지 않고 검색어만 바꿔 붙인다
-        const first = reactions.find((r) => r.videoId === v._id).keyword;
-        reactions.push(...reactions.filter((r) => r.videoId === v._id && r.keyword === first).map((r) => ({ ...r, keyword: kw })));
+        // 앞 검색어에서 댓글을 0건 받은 영상이면 붙일 것이 없다(채림 리뷰 #16-4: 여기서 undefined 오류가 났음)
+        const first = reactions.find((r) => r.videoId === v._id)?.keyword;
+        if (first) reactions.push(...reactions.filter((r) => r.videoId === v._id && r.keyword === first).map((r) => ({ ...r, keyword: kw })));
         continue;
       }
       try {

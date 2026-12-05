@@ -3,12 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, writeJson, ROOT, RUNS, decodeEntities } from '../util.js';
-import { politeFetch, inRange, matchKeyword } from './common.js';
+import { politeFetch, inRange, matchKeyword, TOOL_UA } from './common.js';
 import { openBrowser } from './browser.js';
 
 const cfg = () => readJson(path.join(ROOT, 'config', 'news_sources.json'), { outlets: [], excluded: [] });
 const DELAY = 1500;
-const TOOL_UA = 'policy-trends-collector/0.3';
 const kst = (d) => { const t = new Date(d); return isNaN(t) ? '' : new Date(t.getTime() + 9 * 3600e3).toISOString().slice(0, 10); };
 const txt = (s = '') => decodeEntities(decodeEntities(s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1'))).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const tag = (block, name) => block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`))?.[1] || '';

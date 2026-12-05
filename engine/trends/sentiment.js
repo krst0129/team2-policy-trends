@@ -19,13 +19,19 @@ function groupTexts(reactions) {
   return [...m.values()].map((g) => ({ ...g, urls: [...g.urls] }));
 }
 
-// 출처마다 최대 maxPerSource 건. 유튜브는 좋아요 많은 순, 나머지는 같은 글을 낸 사람이 많은 순 → 날짜순
-function pickSample(groups, maxPerSource) {
+// 재현 가능한 무작위(같은 seed면 같은 표본)
+function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32); }
+
+// 출처마다 서로 다른 글 중 최대 maxPerSource 건을 **무작위로** 뽑는다(고정 시드).
+// 좋아요·반복 많은 글을 먼저 고르면 조직적 의견 쪽으로 비율이 기울 수 있어서다(채림 리뷰 #16-1).
+function pickSample(groups, maxPerSource, seed = 20261205) {
+  const rand = rng(seed);
   const by = {};
   for (const g of groups) (by[g.source] ||= []).push(g);
   const picked = [];
   for (const list of Object.values(by)) {
-    list.sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0) || b.weight - a.weight || (b.date > a.date ? 1 : -1));
+    list.sort((a, b) => (a.text < b.text ? -1 : 1)); // 입력 순서와 무관하게 같은 결과
+    for (let i = list.length - 1; i > 0; i--) { const k = Math.floor(rand() * (i + 1)); [list[i], list[k]] = [list[k], list[i]]; }
     picked.push(...list.slice(0, maxPerSource));
   }
   return picked;
@@ -79,18 +85,23 @@ export async function judge({ policy, reactions, maxPerSource = 60, log = () => 
     });
     log(`판정 ${policy}: ${Math.min(i + BATCH, sample.length)}/${sample.length}`);
   }
-  return { judged: out, failed, totalTexts: groups.length, totalSubmissions: groups.reduce((s, g) => s + g.weight, 0), sampled: sample.length };
+  const totals = {};
+  for (const g of groups) { const t = (totals[g.source] ||= { texts: 0, submissions: 0 }); t.texts++; t.submissions += g.weight; }
+  return { judged: out, failed, totals, totalTexts: groups.length, totalSubmissions: groups.reduce((s, g) => s + g.weight, 0), sampled: sample.length };
 }
 
-// 출처별 긍정·부정 비율과 이유 유형. 제외 건은 비율에서 빼고 건수만 남긴다. 비율은 낸 사람 수(weight) 기준.
-export function summarize(judged) {
+// 출처별 긍정·부정 비율과 이유 유형. 제외 건은 비율에서 빼고 건수만 남긴다.
+// 비율은 두 기준으로 함께 낸다(채림 리뷰 #14-3): 제출 건수 기준(같은 글을 낸 사람마다 1건)과 서로 다른 글 기준(같은 글은 1건).
+// totals 가 있으면 판정한 글이 전체의 몇 %인지(coverage)도 남긴다.
+export function summarize(judged, totals = {}) {
   const by = {};
   for (const j of judged) {
-    const s = (by[j.source] ||= { pos: 0, neg: 0, excluded: 0, mismatch: 0, unjudged: 0, reasons: {} });
+    const s = (by[j.source] ||= { pos: 0, neg: 0, excluded: 0, mismatch: 0, unjudged: 0, uPos: 0, uNeg: 0, uExcluded: 0, sampledTexts: 0, sampledSubmissions: 0, reasons: {} });
     if (j.label === null) { s.unjudged += j.weight; continue; }
-    if (j.label === '긍정') s.pos += j.weight;
-    else if (j.label === '부정') s.neg += j.weight;
-    else { s.excluded += j.weight; if (j.note === '근거 문장이 원문에 없음') s.mismatch++; }
+    s.sampledTexts++; s.sampledSubmissions += j.weight;
+    if (j.label === '긍정') { s.pos += j.weight; s.uPos++; }
+    else if (j.label === '부정') { s.neg += j.weight; s.uNeg++; }
+    else { s.excluded += j.weight; s.uExcluded++; if (j.note === '근거 문장이 원문에 없음') s.mismatch++; }
     if (j.label !== '제외') {
       const k = j.label + ':' + j.reason;
       const r = (s.reasons[k] ||= { label: j.label, reason: j.reason, count: 0, quotes: [] });
@@ -98,11 +109,14 @@ export function summarize(judged) {
       if (r.quotes.length < 3) r.quotes.push({ text: j.evidence.slice(0, 80), url: j.url });
     }
   }
-  for (const s of Object.values(by)) {
-    const n = s.pos + s.neg;
-    s.judgedN = n;
-    s.posPct = n ? Math.round((s.pos / n) * 1000) / 10 : null;
-    s.negPct = n ? Math.round((s.neg / n) * 1000) / 10 : null;
+  const pct = (a, n) => (n ? Math.round((a / n) * 1000) / 10 : null);
+  for (const [src, s] of Object.entries(by)) {
+    const n = s.pos + s.neg, u = s.uPos + s.uNeg;
+    s.judgedN = n; s.judgedTexts = u;
+    s.posPct = pct(s.pos, n); s.negPct = pct(s.neg, n);           // 제출 건수 기준
+    s.uPosPct = pct(s.uPos, u); s.uNegPct = pct(s.uNeg, u);       // 서로 다른 글 기준
+    const t = totals[src];
+    if (t) s.coverage = { texts: t.texts, submissions: t.submissions, textPct: pct(s.sampledTexts, t.texts), submissionPct: pct(s.sampledSubmissions, t.submissions), method: '서로 다른 글 중 무작위 표본(고정 시드)' };
     s.reasons = Object.values(s.reasons).sort((a, b) => b.count - a.count);
   }
   return by;
