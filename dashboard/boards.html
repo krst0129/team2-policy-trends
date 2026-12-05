@@ -213,7 +213,7 @@ function board() {
     ${kpi('법령 국민 의견 (6개월)', L.totalOpinions.toLocaleString() + '건', `법령 ${L.totalLaws}개 · TOP${R.top} 중 반대 우세 ${oppose}개`)}
   </div>
   <div class="row r21">
-    <div class="card"><h2>보도 수 순위 vs 대중 관심 순위</h2><p class="basis">같은 주제를 선으로 이었습니다. 점이나 선에 마우스를 올리면 건수와 비중이 보입니다.</p>${R.slopeSvg || ''}</div>
+    <div class="card"><h2>보도 수 순위 vs 대중 관심 순위</h2><p class="basis">${R.excludedTopics?.topics?.length ? `'${esc(R.excludedTopics.topics.join(', '))}' 주제는 분석에서 뺐습니다. ` : ''}같은 주제를 선으로 이었습니다. 점이나 선에 마우스를 올리면 건수와 비중이 보입니다.</p>${R.slopeSvg || ''}</div>
     <div class="card keyins"><h2>핵심 시사점</h2>${(R.insights || []).slice(0, 4).map((x) => `<p><b>${esc(x.title)}</b>${esc(x.text.split(/(?<=다\.)\s/)[0])}</p>`).join('')}<p class="muted">전체 시사점은 '시사점·비교' 탭과 보고서에 있습니다.</p></div>
   </div>
   <div class="row r11">
@@ -296,7 +296,7 @@ function check() {
   <h2 style="margin-top:18px">출처별 수집 범위</h2><table class="src"><tr><th>출처</th><th>구분</th><th>범위</th><th>제목</th><th>과학기술</th></tr>
   ${S.map((s) => `<tr><td>${esc(s.outlet)}</td><td>${s.kind === 'gov' ? '정부' : '언론'}</td><td>${s.error ? '<span class="warn">수집 오류</span>' : s.full ? '기간 전체' : `<span class="warn">일부(${s.since}부터)</span>`}</td><td class="num">${s.total ?? '-'}</td><td class="num">${s.st ?? '-'}</td></tr>`).join('')}
   <tr><td>연합뉴스 많이 본 뉴스</td><td>대중 관심</td><td>${R.popularMeta.days}일 × ${esc(R.popularMeta.sections.join('·'))}${R.popularMeta.missing.length ? ` <span class="warn">(못 읽은 날 ${R.popularMeta.missing.length}일)</span>` : ''}</td><td class="num">${R.boards.popularity.rankedRows}</td><td class="num">${R.boards.popularity.stRows}</td></tr></table>
-  <p class="muted">쓰지 않은 출처: ${esc(R.excluded.join(', '))}</p>
+  <p class="muted">쓰지 않은 출처: ${esc(R.excluded.join(', '))}</p>${R.excludedTopics?.topics?.length ? `<p class="muted"><b>분석에서 뺀 주제</b>: ${esc(R.excludedTopics.topics.join(', '))} — ${esc(R.excludedTopics.reason)} (보도 ${R.excludedTopics.docs}건, 많이 본 뉴스 ${R.excludedTopics.rankedRows}건)</p>` : ''}
   <h2 style="margin-top:18px">주제 목록</h2>${R.topics.map((t) => `<div><b>${esc(t.name)}</b>${t.fixed ? '<span class="tag fixed">고정</span>' : ''} <span class="muted">${esc(t.keywords.join(', '))}</span></div>`).join('')}
   </div></div>`;
 }

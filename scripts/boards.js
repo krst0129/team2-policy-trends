@@ -53,14 +53,24 @@ const ranked = await step('2_많이본뉴스', () => yonhapRanked({ start, end }
 const rankedST = ranked.rows.filter((r) => ST.test(r.title));
 log(`많이 본 뉴스 중 과학기술 관련 제목 ${rankedST.length}건`);
 // 3. 주제 목록 (보도 제목 + 많이 본 뉴스 제목의 핵심어 빈도)
-const topicSet = await step('3_주제', () => buildTopics([...titles.docs, ...rankedST.map((r) => ({ title: r.title, url: r.url }))], { fixed: cfg.required, count: 20 }, log));
+const topicSet = await step('3_주제', () => buildTopics([...titles.docs, ...rankedST.map((r) => ({ title: r.title, url: r.url }))], { fixed: [...cfg.required, ...(cfg.exclude || []).map((x) => ({ name: x.name, keywords: x.keywords }))], count: 20 }, log));
 // 4. 제목마다 주제 하나
 const classified = await step('4_분류', async () => {
   const all = [...titles.docs.map((d) => ({ ...d, _k: 'doc' })), ...rankedST.map((r) => ({ title: r.title, url: r.url, _k: 'rank' }))];
   const c = await classify(all, topicSet.topics, log);
   return { docs: c.filter((d) => d._k === 'doc').map(({ _k, ...d }) => d), rankTopics: Object.fromEntries(c.filter((d) => d._k === 'rank').map((d) => [d.title, { topic: d.topic, kw: d.kw }])) };
 });
-const rows = ranked.rows.map((r) => ({ ...r, topic: ST.test(r.title) ? (classified.rankTopics[r.title]?.topic ?? null) : 0 }));
+const rows0 = ranked.rows.map((r) => ({ ...r, topic: ST.test(r.title) ? (classified.rankTopics[r.title]?.topic ?? null) : 0 }));
+
+// 분석·통계에서 빼는 주제 (config/topics_v3.json 의 exclude): 기사는 순위·비중·시사점에서 빼고 뺀 건수만 남긴다
+const exRules = (cfg.exclude || []).map((x) => ({ ...x, re: new RegExp(x.match) }));
+const exIds = new Set(topicSet.topics.filter((t) => exRules.some((x) => x.re.test(t.name) || x.name === t.name)).map((t) => t.id));
+const topics = topicSet.topics.filter((t) => !exIds.has(t.id));
+const docs = classified.docs.filter((d) => !exIds.has(d.topic));
+const rows = rows0.filter((r) => !exIds.has(r.topic));
+const excludedInfo = { topics: topicSet.topics.filter((t) => exIds.has(t.id)).map((t) => t.name), reason: exRules.map((x) => x.reason).join(' '),
+  docs: classified.docs.filter((d) => d.full && exIds.has(d.topic)).length, rankedRows: rows0.filter((r) => exIds.has(r.topic)).length };
+if (exIds.size) log(`분석에서 뺀 주제: ${excludedInfo.topics.join(', ')} — 보도 ${excludedInfo.docs}건, 많이 본 뉴스 순위 기사 ${excludedInfo.rankedRows}건`);
 
 // 5. 법령 (6개월)
 const laws = await step('5_법령', () => scienceLaws({ start: lawStart, end, top: TOP }, log));
@@ -86,9 +96,9 @@ const billInfo = await step('5b_법안내용', async () => {
 for (const b of laws.top) Object.assign(b, billInfo[b.id] || {});
 
 // 현황
-const coverage = coverageBoard(classified.docs, topicSet.topics, TOP);
-const popularity = popularityBoard(rows, topicSet.topics, TOP);
-const articles = topArticles(rows, topicSet.topics, TOP);
+const coverage = coverageBoard(docs, topics, TOP);
+const popularity = popularityBoard(rows, topics, TOP);
+const articles = topArticles(rows, topics, TOP);
 const lawsBoard = lawBoard(laws.all, laws.top);
 const G = gaps(coverage, popularity);
 log('보도 수 TOP' + TOP + ': ' + coverage.top.map((r) => `${r.rank}.${r.name}(${r.count})`).join(' '));
@@ -100,10 +110,13 @@ const nameOf = Object.fromEntries(laws.top.map((b) => [b.id, b.title]));
 const sample = drawSample(Object.fromEntries(Object.entries(judged).map(([id, v]) => [nameOf[id], v.judged])), 30);
 if (sample.length && !fs.existsSync(path.join(runDir, '표본검토.json'))) saveSample(runDir, sample);
 const csFile = path.join(runDir, '주제분류_표본.json');
-if (!fs.existsSync(csFile)) writeJson(csFile, { topics: topicSet.topics.map((t) => t.name), items: classificationSample(classified.docs, topicSet.topics, 30) });
+// 표본에 아직 사람 판정이 없으면 제외 주제를 뺀 기준으로 다시 뽑는다
+const csOld = readJson(csFile, null);
+if (!csOld || !csOld.items.some((x) => x.human)) writeJson(csFile, { topics: topics.map((t) => t.name), items: classificationSample(docs, topics, 30) });
 
 // 시사점
 const facts = {
+  분석제외주제: excludedInfo.topics.length ? `${excludedInfo.topics.join(', ')} (${excludedInfo.reason}) — 아래 숫자에는 들어 있지 않음` : '없음',
   기간: `${start}~${end}`, 법령기간: `${lawStart}~${end}`,
   보도수: { 전체: coverage.totalDocs, 정부: coverage.govTotal, 언론: coverage.pressTotal, TOP10: coverage.top.map((r) => ({ 주제: r.name, 순위: r.rank, 건수: r.count, 비중: r.share, 정부: r.gov, 정부순위: r.govRank, 언론: r.press, 언론순위: r.pressRank })) },
   대중관심: { 순위기사: popularity.rankedRows, 과학기술정책기사: popularity.stRows, TOP10: popularity.top.map((r) => ({ 주제: r.name, 순위: r.rank, 점수: r.points, 비중: r.share, 최고순위: r.bestRank, 오른날: r.days })) },
@@ -116,7 +129,7 @@ const ins = (await step('7_시사점', () => insights(facts, log))).map((x) => c
 const result = {
   createdAt: new Date().toISOString(), collectedAt: new Date(fs.statSync(path.join(RAW, '1_제목.json')).mtime).toISOString(),
   start, end, lawStart, top: TOP,
-  topics: topicSet.topics, keywordFreq: topicSet.freq.slice(0, 50),
+  topics, excludedTopics: excludedInfo, keywordFreq: topicSet.freq.slice(0, 50),
   boards: { coverage, popularity, articles, laws: lawsBoard, gaps: G },
   slopeSvg: slopeSvg(G, TOP), insights: ins, sources: titles.sources, popularMeta: { days: ranked.days, missing: ranked.missing, sections: ranked.sections },
   excluded: ['유튜브(API 키 발급 불가)', '클리앙(정치 성향)', '네이버·다음·구글 뉴스 화면(robots.txt 금지)', '네이버 검색 API(키 발급 불가)', '매일경제(봇 확인 화면)', 'SNS(승인 필요)', '한국경제(기사 목록 없음, 검색 결과 수만)'],
