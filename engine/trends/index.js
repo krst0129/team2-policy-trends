@@ -1,0 +1,34 @@
+// v3 수집 묶음: 관심도 지표(interest)와 반응 글(reactions)을 출처별로 모은다.
+// 출처 하나가 실패해도 나머지는 계속하고, 실패·건너뜀 사유를 skipped 에 남긴다.
+import { youtube } from './youtube.js';
+import { hellodd, koreakr } from './coverage.js';
+import { assembly, lawmaking } from './opinions.js';
+import { clien } from './clien.js';
+
+export const TREND_SOURCES = {
+  youtube:   { name: '유튜브(조회수·좋아요·댓글)', fn: youtube, needs: ['YOUTUBE_API_KEY'] },
+  hellodd:   { name: '헬로디디 보도량', fn: hellodd },
+  koreakr:   { name: '정책브리핑 보도자료 수', fn: koreakr },
+  assembly:  { name: '국회입법예고 의견', fn: assembly },
+  lawmaking: { name: '국민참여입법센터 의견', fn: lawmaking },
+  clien:     { name: '클리앙', fn: clien },
+};
+
+export async function collectTrends({ keywords, start, end, sources = Object.keys(TREND_SOURCES) }, log = console.log) {
+  const out = { collectedAt: new Date().toISOString(), keywords, start, end, interest: [], reactions: [], skipped: [], meta: {} };
+  for (const id of sources) {
+    const s = TREND_SOURCES[id];
+    if (!s) { out.skipped.push({ source: id, reason: '알 수 없는 출처' }); continue; }
+    try {
+      const r = await s.fn({ keywords, start, end }, log);
+      if (r.skipped) { out.skipped.push({ source: s.name, reason: r.skipped }); continue; }
+      out.interest.push(...(r.interest || []));
+      out.reactions.push(...(r.reactions || []));
+      if (r.meta) out.meta[id] = r.meta;
+    } catch (e) {
+      log(`${s.name} 오류: ${e.message}`);
+      out.skipped.push({ source: s.name, reason: '수집 오류: ' + e.message });
+    }
+  }
+  return out;
+}

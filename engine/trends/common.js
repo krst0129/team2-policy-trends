@@ -1,0 +1,28 @@
+// v3 수집기 공용 도구. 수집기는 실제로 받은 값만 돌려준다(추정·대체값 없음).
+import { fetchText, sleep, stripTags, decodeEntities } from '../util.js';
+
+export const inRange = (d, s, e) => !!d && d >= s && d <= e;
+
+// 검색어의 낱말이 모두 들어 있으면 일치로 본다 ("인공지능 기본법" → '인공지능'과 '기본법' 모두 포함)
+export function matchKeyword(text = '', kw = '') {
+  const t = text.toLowerCase().replace(/\s+/g, ' ');
+  return kw.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.includes(w));
+}
+
+// 사이트별 요청 간격(robots.txt Crawl-delay 등)을 지키는 fetch
+const lastHit = new Map();
+export async function politeFetch(url, delayMs = 1000, opts = {}) {
+  const host = new URL(url).hostname;
+  const wait = (lastHit.get(host) || 0) + delayMs - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastHit.set(host, Date.now());
+  return fetchText(url, opts);
+}
+
+export const clean = (html = '') => decodeEntities(stripTags(html)).replace(/\s+/g, ' ').trim();
+
+// "2026. 11. 30. 23:29", "2026.12.03 17:10", "2026-12-05" → "2026-12-05"
+export function ymdLoose(s = '') {
+  const m = s.match(/(20\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
+}
