@@ -32,7 +32,6 @@
   a.open:hover { background:var(--blue); color:#fff; }
   tr.detail td { background:#f8fafc; font-size:13px; }
   .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:8px; background:#eef2f7; color:#40566d; margin-left:4px; }
-  .tag.fixed { background:#fff3d6; color:#8a6100; }
   .bar { display:flex; height:10px; width:180px; background:#eee; border-radius:3px; overflow:hidden; margin:3px 0; }
   .bar .pos { background:var(--blue); } .bar .neg { background:var(--red); }
   .share { display:inline-block; height:8px; background:var(--blue); border-radius:2px; vertical-align:middle; margin-right:6px; }
@@ -250,13 +249,11 @@ function coverage() {
   const key = covMode === 'gov' ? 'gov' : covMode === 'press' ? 'press' : 'count';
   const rows = [...C.all].sort((a, b) => b[key] - a[key]).slice(0, R.top);
   const max = Math.max(...rows.map((r) => r[key]));
-  const fixedOut = C.all.filter((r) => r.fixed && !rows.includes(r));
   return `<div class="card"><h2>보도 수 TOP${R.top} 과학기술정책 주제</h2><p class="basis">${esc(C.basis)} 전체 ${C.totalDocs.toLocaleString()}건(정부 ${C.govTotal} · 언론 ${C.pressTotal}).</p>
   <div class="toggle"><button data-m="all" class="${covMode === 'all' ? 'on' : ''}">전체</button><button data-m="gov" class="${covMode === 'gov' ? 'on' : ''}">정부 보도자료</button><button data-m="press" class="${covMode === 'press' ? 'on' : ''}">언론</button></div>
   <table><tr><th>순위</th><th>주제</th><th>건수</th><th>정부</th><th>언론</th><th>주요 핵심어</th><th>최근 며칠(RSS)</th></tr>
   ${rows.map((r, i) => `<tr class="click" data-detail="${esc(r.examples.map((e) => `<a href="${esc(e.url)}" target="_blank">${esc(e.title)}</a> <span class="muted">${esc(e.outlet)} ${e.date}</span>`).join('<br>') + '<br><span class=muted>언론사별: ' + Object.entries(r.byOutlet).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') + '</span>')}">
-    <td class="num">${i + 1}</td><td>${esc(r.name)}${r.fixed ? '<span class="tag fixed">고정 주제</span>' : ''}</td><td>${shareBar(r[key], max)}${r[key]} <span class="muted">${key === 'count' ? r.share + '%' : ''}</span></td><td class="num">${r.gov}</td><td class="num">${r.press}</td><td class="muted">${esc(r.keywords.map((k) => k.w).join(', '))}</td><td class="num">${r.recentPartial}</td></tr>`).join('')}</table>
-  ${fixedOut.length ? `<p class="muted">고정 관심 주제(TOP${R.top} 밖): ${fixedOut.map((r) => `${esc(r.name)} ${r.rank}위 ${r.count}건`).join(' · ')}</p>` : ''}
+    <td class="num">${i + 1}</td><td>${esc(r.name)}</td><td>${shareBar(r[key], max)}${r[key]} <span class="muted">${key === 'count' ? r.share + '%' : ''}</span></td><td class="num">${r.gov}</td><td class="num">${r.press}</td><td class="muted">${esc(r.keywords.map((k) => k.w).join(', '))}</td><td class="num">${r.recentPartial}</td></tr>`).join('')}</table>
   <p class="muted">행을 누르면 기사 예시가 보입니다. ${esc(C.partialNote)}</p></div>`;
 }
 
@@ -264,7 +261,7 @@ function popular() {
   const P = R.boards.popularity, max = Math.max(...P.top.map((r) => r.points));
   return `<div class="card"><h2>대중 관심 TOP${R.top} 과학기술정책 주제</h2><p class="basis">${esc(P.basis)} 순위 기사 ${P.rankedRows.toLocaleString()}건 중 과학기술정책 기사 ${P.stRows}건.</p>
   <table><tr><th>순위</th><th>주제</th><th>관심 점수</th><th>오른 횟수</th><th>기사 수</th><th>오른 날 수</th><th>최고 순위</th></tr>
-  ${P.top.map((r) => `<tr><td class="num">${r.rank}</td><td>${esc(r.name)}${r.fixed ? '<span class="tag fixed">고정 주제</span>' : ''}</td><td>${shareBar(r.points, max)}${r.points} <span class="muted">${r.share}%</span></td><td class="num">${r.appearances}</td><td class="num">${r.articles}</td><td class="num">${r.days}</td><td class="num">${r.bestRank ?? '-'}</td></tr>`).join('')}</table></div>`;
+  ${P.top.map((r) => `<tr><td class="num">${r.rank}</td><td>${esc(r.name)}</td><td>${shareBar(r.points, max)}${r.points} <span class="muted">${r.share}%</span></td><td class="num">${r.appearances}</td><td class="num">${r.articles}</td><td class="num">${r.days}</td><td class="num">${r.bestRank ?? '-'}</td></tr>`).join('')}</table></div>`;
 }
 
 function articles() {
@@ -297,7 +294,7 @@ function check() {
   ${S.map((s) => `<tr><td>${esc(s.outlet)}</td><td>${s.kind === 'gov' ? '정부' : '언론'}</td><td>${s.error ? '<span class="warn">수집 오류</span>' : s.full ? '기간 전체' : `<span class="warn">일부(${s.since}부터)</span>`}</td><td class="num">${s.total ?? '-'}</td><td class="num">${s.st ?? '-'}</td></tr>`).join('')}
   <tr><td>연합뉴스 많이 본 뉴스</td><td>대중 관심</td><td>${R.popularMeta.days}일 × ${esc(R.popularMeta.sections.join('·'))}${R.popularMeta.missing.length ? ` <span class="warn">(못 읽은 날 ${R.popularMeta.missing.length}일)</span>` : ''}</td><td class="num">${R.boards.popularity.rankedRows}</td><td class="num">${R.boards.popularity.stRows}</td></tr></table>
   <p class="muted">쓰지 않은 출처: ${esc(R.excluded.join(', '))}</p>${R.excludedTopics?.topics?.length ? `<p class="muted"><b>분석에서 뺀 주제</b>: ${esc(R.excludedTopics.topics.join(', '))} — ${esc(R.excludedTopics.reason)} (보도 ${R.excludedTopics.docs}건, 많이 본 뉴스 ${R.excludedTopics.rankedRows}건)</p>` : ''}
-  <h2 style="margin-top:18px">주제 목록</h2>${R.topics.map((t) => `<div><b>${esc(t.name)}</b>${t.fixed ? '<span class="tag fixed">고정</span>' : ''} <span class="muted">${esc(t.keywords.join(', '))}</span></div>`).join('')}
+  <h2 style="margin-top:18px">주제 목록</h2>${R.topics.map((t) => `<div><b>${esc(t.name)}</b> <span class="muted">${esc(t.keywords.join(', '))}</span></div>`).join('')}
   </div></div>`;
 }
 

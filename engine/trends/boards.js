@@ -21,7 +21,7 @@ export function coverageBoard(docs, topics, top = 10) {
     const kw = {};
     for (const d of mine) if (d.kw) kw[d.kw] = (kw[d.kw] || 0) + 1;
     return {
-      id: t.id, name: t.name, fixed: t.fixed, count: mine.length, share: pct(mine.length, total),
+      id: t.id, name: t.name, count: mine.length, share: pct(mine.length, total),
       gov: mine.filter((d) => d.kind === 'gov').length, press: mine.filter((d) => d.kind === 'press').length,
       byOutlet, keywords: Object.entries(kw).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w, n]) => ({ w, n })),
       recentPartial: partial.filter((d) => d.topic === t.id).length,
@@ -48,7 +48,7 @@ export function popularityBoard(rows, topics, top = 10) {
   const res = topics.map((t) => {
     const mine = st.filter((r) => r.topic === t.id);
     const points = mine.reduce((s, r) => s + (r.listSize + 1 - r.rank), 0);
-    return { id: t.id, name: t.name, fixed: t.fixed, points, share: pct(points, totalPts), appearances: mine.length,
+    return { id: t.id, name: t.name, points, share: pct(points, totalPts), appearances: mine.length,
       articles: new Set(mine.map((r) => r.url)).size, days: new Set(mine.map((r) => r.date)).size,
       bestRank: mine.length ? Math.min(...mine.map((r) => r.rank)) : null };
   });

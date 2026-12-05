@@ -61,7 +61,6 @@ export function reportHtml(R) {
   const pageBreak = '<p class="pb">@@PB@@</p>';
   const tr = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
   const th = (cells) => `<tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr>`;
-  const fixedRows = C.all.filter((r) => r.fixed && r.rank > 10);
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>과학기술정책 민심 레이더 — 대중 동향 보고서</title><style>
 body{font-family:'Malgun Gothic',sans-serif;max-width:860px;margin:24px auto;color:#222;line-height:1.6;font-size:14px}
 h1{font-size:24px;border-bottom:3px solid #2c3e50;padding-bottom:6px}h2{font-size:18px;margin-top:28px;border-left:5px solid #2c6fbb;padding-left:8px}
@@ -86,7 +85,6 @@ ${pageBreak}
 <p class="muted">${esc(C.basis)} 전체 ${C.totalDocs}건 (정부 ${C.govTotal} · 언론 ${C.pressTotal}), 과학기술정책 아님 ${C.notPolicy}건 제외.</p>
 <table>${th(['순위', '주제', '건수', '비중', '정부(순위)', '언론(순위)', '주요 핵심어'])}
 ${C.top.map((r) => tr([r.rank, esc(r.name), r.count, r.share + '%', `${r.gov} (${r.govRank})`, `${r.press} (${r.pressRank})`, esc(r.keywords.map((k) => k.w).join(', '))])).join('')}</table>
-${fixedRows.length ? `<p class="muted">고정 관심 주제(TOP10 밖): ${fixedRows.map((r) => `${esc(r.name)} ${r.rank}위 ${r.count}건`).join(' · ')}</p>` : ''}
 <p class="muted">${esc(C.partialNote)}</p>
 
 <h2>4. 대중 관심 TOP10 과학기술정책 주제</h2>
