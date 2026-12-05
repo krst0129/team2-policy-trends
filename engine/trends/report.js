@@ -2,24 +2,40 @@
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 보도 수 순위 ↔ 대중 관심 순위를 잇는 그림
+// 공동 순위(예: 6위 두 개)도 줄을 따로 쓰도록 순위 값이 아니라 정렬 순서로 자리를 잡는다. 긴 이름은 줄이고 전체 이름은 마우스를 올리면 보인다.
+export const SLOPE_COLORS = { up: '#ec4647', down: '#257de0', same: '#9c9c9c', ink: '#191919', muted: '#666666' };
 export function slopeSvg(gaps, n = 10) {
-  const L = [...gaps].filter((g) => g.coverageRank <= n).sort((a, b) => a.coverageRank - b.coverageRank);
-  const R = [...gaps].filter((g) => g.popularityRank && g.popularityRank <= n).sort((a, b) => a.popularityRank - b.popularityRank);
+  const C = SLOPE_COLORS;
+  const L = [...gaps].filter((g) => g.coverageRank <= n).sort((a, b) => a.coverageRank - b.coverageRank || b.count - a.count || a.name.localeCompare(b.name));
+  const R = [...gaps].filter((g) => g.popularityRank && g.popularityRank <= n).sort((a, b) => a.popularityRank - b.popularityRank || b.points - a.points || a.name.localeCompare(b.name));
+  const li = new Map(L.map((g, i) => [g.name, i])), ri = new Map(R.map((g, i) => [g.name, i]));
+  const W = 760, rowH = 28, top = 52, H = top + Math.max(L.length, R.length, 1) * rowH + 34;
+  const y = (i) => top + i * rowH;
+  const xL = 318, xR = 442;
+  const short = (s, k = 14) => (s.length > k ? s.slice(0, k - 1) + '…' : s);
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Malgun Gothic, sans-serif" font-size="12" role="img" aria-label="보도 수 순위와 대중 관심 순위 비교">`;
+  s += `<text x="${xL}" y="22" text-anchor="end" font-weight="bold" fill="${C.ink}">보도 수 순위 (정부·언론)</text><text x="${xR}" y="22" font-weight="bold" fill="${C.ink}">대중 관심 순위 (많이 본 뉴스)</text>`;
+  s += `<line x1="${xL}" y1="34" x2="${xL}" y2="${H - 30}" stroke="#e5e5e5"/><line x1="${xR}" y1="34" x2="${xR}" y2="${H - 30}" stroke="#e5e5e5"/>`;
   const names = [...new Set([...L, ...R].map((g) => g.name))];
-  const W = 680, rowH = 30, H = 60 + Math.max(L.length, R.length, 1) * rowH;
-  const y = (rank) => 50 + (rank - 1) * rowH;
-  let s = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Malgun Gothic, sans-serif" font-size="12">`;
-  s += `<text x="150" y="22" text-anchor="middle" font-weight="bold">보도 수 순위 (정부·언론)</text><text x="530" y="22" text-anchor="middle" font-weight="bold">대중 관심 순위 (많이 본 뉴스)</text>`;
+  // 선을 먼저, 글자와 점을 나중에 그려 글자가 선에 가리지 않게 한다
+  let lines = '', marks = '';
   for (const name of names) {
     const g = gaps.find((x) => x.name === name);
-    const inL = g.coverageRank <= n, inR = g.popularityRank && g.popularityRank <= n;
-    const color = !inL ? '#c0392b' : !inR ? '#7f8c8d' : g.popularityRank < g.coverageRank ? '#c0392b' : g.popularityRank > g.coverageRank ? '#2c6fbb' : '#555';
-    if (inL) s += `<text x="270" y="${y(g.coverageRank) + 4}" text-anchor="end" fill="${color}">${g.coverageRank}. ${esc(name)} (${g.count})</text>`;
-    if (inR) s += `<text x="410" y="${y(g.popularityRank) + 4}" fill="${color}">${g.popularityRank}. ${esc(name)} (${g.points}점)</text>`;
-    if (inL && inR) s += `<line x1="278" y1="${y(g.coverageRank)}" x2="402" y2="${y(g.popularityRank)}" stroke="${color}" stroke-width="2"/>`;
-    else if (inL) s += `<line x1="278" y1="${y(g.coverageRank)}" x2="300" y2="${y(g.coverageRank)}" stroke="${color}" stroke-dasharray="3 3"/>`;
-    else s += `<line x1="380" y1="${y(g.popularityRank)}" x2="402" y2="${y(g.popularityRank)}" stroke="${color}" stroke-dasharray="3 3"/>`;
+    const a = li.get(name), b = ri.get(name);
+    const color = a === undefined ? C.up : b === undefined ? C.down : g.popularityRank < g.coverageRank ? C.up : g.popularityRank > g.coverageRank ? C.down : C.same;
+    const tip = `<title>${esc(name)} — 보도 ${g.coverageRank}위 ${g.count}건(${g.coverageShare}%) · 관심 ${g.popularityRank ?? '-'}위 ${g.points}점(${g.popularityShare}%)</title>`;
+    if (a !== undefined && b !== undefined) lines += `<g>${tip}<line x1="${xL}" y1="${y(a)}" x2="${xR}" y2="${y(b)}" stroke="${color}" stroke-width="2" stroke-linecap="round"/></g>`;
+    else if (a !== undefined) lines += `<g>${tip}<line x1="${xL}" y1="${y(a)}" x2="${xL + 36}" y2="${y(a)}" stroke="${color}" stroke-width="2" stroke-dasharray="4 3"/></g>`;
+    else lines += `<g>${tip}<line x1="${xR - 36}" y1="${y(b)}" x2="${xR}" y2="${y(b)}" stroke="${color}" stroke-width="2" stroke-dasharray="4 3"/></g>`;
+    if (a !== undefined) marks += `<g>${tip}<circle cx="${xL}" cy="${y(a)}" r="5" fill="${color}" stroke="#fff" stroke-width="2"/><text x="${xL - 12}" y="${y(a) + 4}" text-anchor="end" fill="${C.ink}"><tspan fill="${C.muted}">${g.coverageRank}위</tspan> ${esc(short(name))} <tspan fill="${C.muted}">${g.count}건</tspan></text></g>`;
+    if (b !== undefined) marks += `<g>${tip}<circle cx="${xR}" cy="${y(b)}" r="5" fill="${color}" stroke="#fff" stroke-width="2"/><text x="${xR + 12}" y="${y(b) + 4}" fill="${C.ink}"><tspan fill="${C.muted}">${g.popularityRank}위</tspan> ${esc(short(name))} <tspan fill="${C.muted}">${g.points}점</tspan></text></g>`;
   }
+  const ly = H - 12;
+  s += lines + marks;
+  s += `<g font-size="11" fill="${C.muted}"><line x1="120" y1="${ly - 4}" x2="142" y2="${ly - 4}" stroke="${C.up}" stroke-width="2"/><text x="147" y="${ly}">보도보다 관심이 높음</text>`
+    + `<line x1="295" y1="${ly - 4}" x2="317" y2="${ly - 4}" stroke="${C.down}" stroke-width="2"/><text x="322" y="${ly}">보도보다 관심이 낮음</text>`
+    + `<line x1="470" y1="${ly - 4}" x2="492" y2="${ly - 4}" stroke="${C.same}" stroke-width="2"/><text x="497" y="${ly}">순위 같음</text>`
+    + `<line x1="575" y1="${ly - 4}" x2="597" y2="${ly - 4}" stroke="${C.muted}" stroke-width="2" stroke-dasharray="4 3"/><text x="602" y="${ly}">다른 쪽 TOP${n} 밖</text></g>`;
   return s + '</svg>';
 }
 
@@ -46,7 +62,7 @@ export function reportHtml(R) {
   const tr = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`;
   const th = (cells) => `<tr>${cells.map((c) => `<th>${c}</th>`).join('')}</tr>`;
   const fixedRows = C.all.filter((r) => r.fixed && r.rank > 10);
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>과학기술정책 대중 동향 보고서</title><style>
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>과학기술정책 민심 레이더 — 대중 동향 보고서</title><style>
 body{font-family:'Malgun Gothic',sans-serif;max-width:860px;margin:24px auto;color:#222;line-height:1.6;font-size:14px}
 h1{font-size:24px;border-bottom:3px solid #2c3e50;padding-bottom:6px}h2{font-size:18px;margin-top:28px;border-left:5px solid #2c6fbb;padding-left:8px}
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}th{background:#eef2f7}
@@ -54,7 +70,7 @@ table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #b
 .box{background:#f6f8fb;border:1px solid #d5dde8;padding:10px 14px}.pb{font-size:1px;color:#fff;margin:0}@media print{.pb{page-break-after:always}}
 a{color:#2c6fbb}
 </style></head><body>
-<h1>과학기술정책 대중 동향 보고서</h1>
+<h1>과학기술정책 민심 레이더</h1><p style="margin-top:-8px;color:#555">과학기술정책 대중 동향 보고서 — 정부·언론이 알린 것과 대중이 본 것</p>
 <p>보도·관심 조사기간: <b>${R.start} ~ ${R.end}</b> · 법령 찬반 조사기간: <b>${R.lawStart} ~ ${R.end}</b><br>
 <span class="muted">수집: ${esc(new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' }))} · 과학기술 관련 제목 ${C.totalDocs.toLocaleString()}건(기간 전체 출처) · 많이 본 뉴스 순위 기사 ${P.rankedRows.toLocaleString()}건 · 법령 ${Lw.totalLaws}건</span></p>
 
@@ -63,7 +79,6 @@ a{color:#2c6fbb}
 
 <h2>2. 보도 수 vs 대중 관심</h2>
 ${slopeSvg(G)}
-<p class="muted">빨간색: 보도 순위보다 관심 순위가 높은 주제 · 파란색: 관심 순위가 더 낮은 주제 · 점선: 한쪽 TOP10에만 있는 주제</p>
 <table>${th(['주제', '보도 순위', '보도 비중', '관심 순위', '관심 비중', '차이(관심−보도, %p)'])}
 ${G.filter((g) => g.coverageRank <= 10 || (g.popularityRank && g.popularityRank <= 10)).map((g) => tr([esc(g.name), g.coverageRank, g.coverageShare + '%', g.popularityRank ?? '-', g.popularityShare + '%', (g.shareGap > 0 ? '+' : '') + g.shareGap])).join('')}</table>
 ${pageBreak}
