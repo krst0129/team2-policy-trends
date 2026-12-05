@@ -18,6 +18,10 @@
   .rv-ai { font-size: 13px; margin-top: 8px; }
   .rv-ai.same { color: #1b6e3a; } .rv-ai.diff { color: #a33a2b; }
   .rv-note { font-size: 13px; color: #5b6470; }
+  .rv-stats { border-collapse: collapse; font-size: 14px; margin: 8px 0 4px; }
+  .rv-stats th, .rv-stats td { border-bottom: 1px solid #d8dde3; padding: 4px 10px; text-align: left; }
+  .rv-stats td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .rv-warn { color: #a33a2b; font-size: 14px; }
 </style>
 </head>
 <body>
@@ -26,8 +30,9 @@
     <h1>표본 사람 검토</h1>
     <div class="rv-score" id="score"></div>
   </div>
-  <p class="rv-note">각 글이 <b>해당 정책</b>에 대해 긍정인지 부정인지 판정하세요. 정책과 관계없거나 판단할 수 없으면 '제외'입니다. AI 판정은 내가 판정한 뒤에만 보입니다. 판정은 저장되고 바꿀 수 있습니다.</p>
+  <p class="rv-note">각 글이 <b>해당 정책</b>에 대해 긍정인지 부정인지 판정하세요. 정책과 관계없거나 판단할 수 없으면 '제외'입니다. AI 판정은 내가 판정한 뒤에만 보이고, 다른 검토자의 판정은 보이지 않습니다. 판정은 검토자마다 따로 저장되고 바꿀 수 있습니다.</p>
   <label class="rv-note">검토자 <input id="reviewer" placeholder="이름 또는 GitHub 아이디" size="20"></label>
+  <div id="stats"></div>
   <div id="list"></div>
 </div>
 <script>
@@ -36,11 +41,23 @@ const SRC = { youtube: '유튜브 댓글', assembly: '국회입법예고 의견'
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const rv = document.getElementById('reviewer');
 rv.value = localStorage.getItem('reviewer') || '';
-rv.onchange = () => localStorage.setItem('reviewer', rv.value.trim());
+rv.onchange = () => { localStorage.setItem('reviewer', rv.value.trim()); load(); };
+const pctCi = (x) => x.agreementPct == null ? '-' : `${x.agreementPct}%` + (x.ci95 ? ` <span class="rv-note">(95% 구간 ${x.ci95[0]}~${x.ci95[1]}%)</span>` : '');
+const kap = (k) => k == null ? '-' : k;
+
+function renderStats(st) {
+  const rows = st.reviewers.map((r) => `<tr><td>${esc(r.name)}${r.name === st.reviewer ? ' (나)' : ''}</td><td class="num">${r.reviewed}/${st.total}</td><td>${pctCi(r)}</td><td class="num">${kap(r.kappa)}</td></tr>`).join('');
+  const pairs = st.between.map((b) => `<tr><td>${esc(b.a)} ↔ ${esc(b.b)}</td><td class="num">${b.compared}건</td><td>${pctCi(b)}</td><td class="num">${kap(b.kappa)}</td></tr>`).join('');
+  document.getElementById('stats').innerHTML = (rows ? `
+    <table class="rv-stats"><thead><tr><th>검토자</th><th>판정</th><th>AI와 일치 (목표 ${st.target}%)</th><th>kappa</th></tr></thead><tbody>${rows}</tbody></table>` : '') + (pairs ? `
+    <table class="rv-stats"><thead><tr><th>검토자끼리</th><th>둘 다 판정</th><th>일치</th><th>kappa</th></tr></thead><tbody>${pairs}</tbody></table>` : '') + (rows ? `
+    <p class="rv-note">kappa는 우연히 같을 확률을 뺀 일치도입니다(1 = 완전 일치, 0 = 우연 수준).</p>` : '');
+}
 
 function render(st) {
-  const pct = st.agreementPct == null ? '-' : st.agreementPct + '%';
-  document.getElementById('score').innerHTML = `검토 ${st.reviewed}/${st.total}건 · AI와 일치 <strong>${pct}</strong> <span class="rv-note">(목표 ${st.target}%)</span>`;
+  const me = st.reviewers.find((r) => r.name === st.reviewer) || { reviewed: 0, agreementPct: null };
+  document.getElementById('score').innerHTML = st.reviewer ? `내 검토 ${me.reviewed}/${st.total}건 · AI와 일치 <strong>${me.agreementPct == null ? '-' : me.agreementPct + '%'}</strong> <span class="rv-note">(목표 ${st.target}%)</span>` : '<span class="rv-warn">검토자 이름을 먼저 적으세요</span>';
+  renderStats(st);
   document.getElementById('list').innerHTML = st.items.map((it) => `
     <div class="rv-item">
       <div class="rv-meta">${it.idx + 1}. 정책 <b>${esc(it.policy)}</b> · ${esc(SRC[it.source] || it.source)} · <a href="${esc(it.url)}" target="_blank" rel="noopener">원문</a></div>
@@ -52,7 +69,7 @@ function render(st) {
 
 async function load() {
   if (!run) { document.getElementById('list').innerHTML = '<p>주소에 ?run=분석폴더이름 이 필요합니다.</p>'; return; }
-  const r = await fetch(`/api/trends/${encodeURIComponent(run)}/review`);
+  const r = await fetch(`/api/trends/${encodeURIComponent(run)}/review?reviewer=${encodeURIComponent(rv.value.trim())}`);
   if (!r.ok) { document.getElementById('list').textContent = '분석을 찾지 못했습니다: ' + run; return; }
   render(await r.json());
 }
@@ -60,9 +77,10 @@ async function load() {
 document.getElementById('list').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-idx]');
   if (!b) return;
+  if (!rv.value.trim()) { rv.focus(); alert('검토자 이름을 먼저 적으세요. 판정은 검토자마다 따로 저장됩니다.'); return; }
   const label = b.classList.contains('on') ? null : b.dataset.l; // 다시 누르면 취소
   const r = await fetch(`/api/trends/${encodeURIComponent(run)}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idx: +b.dataset.idx, label, reviewer: rv.value.trim() }) });
-  if (r.ok) render(await r.json());
+  if (r.ok) render(await r.json()); else alert('저장하지 못했습니다: ' + ((await r.json().catch(() => ({}))).error || r.status));
 });
 load();
 </script>
