@@ -91,6 +91,41 @@ async function api(req, res, url) {
     if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir));
     if (p[3] === 'review' && m === 'POST') { const b = await readBody(req); try { return send(res, 200, setLabel(dir, Number(b.idx), b.label ?? null, b.reviewer)); } catch (e) { return send(res, 400, { error: e.message }); } }
   }
+  // v3 현황 넷 + 보고서 (scripts/boards.js 결과)
+  if (p[1] === 'boards') {
+    let raw = ''; try { raw = decodeURIComponent(p[2] || ''); } catch { /* 잘못된 주소 */ }
+    const bid = raw && /^[\w가-힣-]+$/.test(raw) ? raw : null;
+    if (!p[2] && m === 'GET') {
+      const list = fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((d) => fs.existsSync(path.join(RUNS, d, '현황.json'))).sort().reverse() : [];
+      return send(res, 200, list);
+    }
+    if (!bid || !fs.existsSync(path.join(RUNS, bid, '현황.json'))) return send(res, 404, { error: '없는 현황' });
+    const dir = path.join(RUNS, bid);
+    if (!p[3] && m === 'GET') {
+      const files = ['현황보고서.html', '현황보고서.pdf', '현황보고서.hwpx'].filter((f) => fs.existsSync(path.join(dir, f)));
+      return send(res, 200, { ...readJson(path.join(dir, '현황.json')), files, hasStanceReview: fs.existsSync(path.join(dir, '원자료', '표본.json')) });
+    }
+    if (p[3] === 'file' && m === 'GET') {
+      const name = url.searchParams.get('name');
+      if (!['현황보고서.html', '현황보고서.pdf', '현황보고서.hwpx'].includes(name) || !fs.existsSync(path.join(dir, name))) return send(res, 404, { error: '파일 없음' });
+      const dl = url.searchParams.has('download') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(bid + '_' + name)}` } : {};
+      return send(res, 200, fs.readFileSync(path.join(dir, name)), MIME[path.extname(name)] || 'application/octet-stream', dl);
+    }
+    // 주제 분류 표본 사람 확인 (사람 판정만 저장, AI 주제는 판정 뒤에 보여 준다)
+    if (p[3] === 'classify-review') {
+      const f = path.join(dir, '주제분류_표본.json');
+      const s = readJson(f, { topics: [], items: [] });
+      if (m === 'POST') {
+        const b = await readBody(req);
+        const it = s.items.find((x) => x.idx === Number(b.idx));
+        if (!it || !(b.label === null || b.label === '해당 없음' || s.topics.includes(b.label))) return send(res, 400, { error: '잘못된 판정' });
+        it.human = b.label; fs.writeFileSync(f, JSON.stringify(s, null, 2), 'utf8');
+      }
+      const done = s.items.filter((x) => x.human);
+      return send(res, 200, { topics: s.topics, items: s.items.map((x) => ({ idx: x.idx, title: x.title, url: x.url, outlet: x.outlet, human: x.human, ...(x.human && { ai: x.ai }) })),
+        reviewed: done.length, agree: done.filter((x) => x.human === x.ai).length, rate: done.length ? Math.round((done.filter((x) => x.human === x.ai).length / done.length) * 1000) / 10 : null });
+    }
+  }
   if (p[1] === 'git' && p[2] === 'pull' && m === 'POST') { const r = git('pull', '--ff-only'); return send(res, r.status === 0 ? 200 : 500, { out: (r.stdout + r.stderr).slice(0, 500) }); }
   return send(res, 404, { error: 'not found' });
 }

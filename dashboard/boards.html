@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>과학기술정책 대중 동향</title>
+<style>
+  :root { --ink:#1f2933; --muted:#6b7785; --line:#d9e0e8; --bg:#f5f7fa; --blue:#2c6fbb; --red:#c0392b; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif; color:var(--ink); background:var(--bg); font-size:14px; line-height:1.55; }
+  header { background:#22303f; color:#fff; padding:14px 24px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; }
+  header h1 { font-size:19px; margin:0 12px 0 0; }
+  header .meta { font-size:12px; opacity:.85; }
+  header select, header a.btn { font:inherit; padding:5px 10px; border-radius:6px; border:0; }
+  header .dl { margin-left:auto; display:flex; gap:6px; }
+  a.btn { background:#fff; color:#22303f; text-decoration:none; font-size:13px; }
+  a.btn.off { opacity:.4; pointer-events:none; }
+  main { max-width:1180px; margin:0 auto; padding:18px 20px 60px; }
+  nav.tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:14px; }
+  nav.tabs button { font:inherit; border:1px solid var(--line); background:#fff; padding:7px 14px; border-radius:8px; cursor:pointer; }
+  nav.tabs button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin-bottom:14px; }
+  .card h2 { font-size:16px; margin:0 0 6px; }
+  .basis { color:var(--muted); font-size:12px; margin:0 0 10px; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:normal; background:#fafbfc; }
+  td.num { text-align:right; white-space:nowrap; }
+  tr.click, tr.art { cursor:pointer; } tr.click:hover, tr.art:hover { background:#f2f6fb; }
+  a.open { white-space:nowrap; font-size:12px; padding:3px 8px; border:1px solid var(--blue); border-radius:6px; text-decoration:none; color:var(--blue); }
+  a.open:hover { background:var(--blue); color:#fff; }
+  tr.detail td { background:#f8fafc; font-size:13px; }
+  .tag { display:inline-block; font-size:11px; padding:0 6px; border-radius:8px; background:#eef2f7; color:#40566d; margin-left:4px; }
+  .tag.fixed { background:#fff3d6; color:#8a6100; }
+  .bar { display:flex; height:10px; width:180px; background:#eee; border-radius:3px; overflow:hidden; margin:3px 0; }
+  .bar .pos { background:var(--blue); } .bar .neg { background:var(--red); }
+  .share { display:inline-block; height:8px; background:var(--blue); border-radius:2px; vertical-align:middle; margin-right:6px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .ins p { margin:0 0 10px; } .ins b { color:#22303f; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:860px) { .grid2 { grid-template-columns:1fr; } header .dl { margin-left:0; } }
+  .src td { font-size:12px; }
+  .warn { color:var(--red); }
+  .cr button { font:inherit; font-size:12px; margin:2px; padding:2px 8px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; }
+  .cr button.on { background:var(--blue); color:#fff; }
+  .toggle button { font:inherit; font-size:12px; padding:3px 10px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  .toggle button.on { background:#22303f; color:#fff; }
+  svg { max-width:100%; height:auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>과학기술정책 대중 동향</h1>
+  <select id="run" aria-label="분석 결과 선택"></select>
+  <span class="meta" id="meta"></span>
+  <span class="dl">
+    <a class="btn" id="dl-html" target="_blank">보고서 보기</a>
+    <a class="btn" id="dl-pdf">PDF</a>
+    <a class="btn" id="dl-hwpx">한글(hwpx)</a>
+  </span>
+</header>
+<main>
+  <nav class="tabs" id="tabs"></nav>
+  <div id="view"><div class="card">불러오는 중…</div></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const TABS = [['overview', '요약·비교'], ['coverage', '보도 수 TOP10'], ['popular', '대중 관심 TOP10'], ['articles', '많이 본 기사 TOP10'], ['laws', '법령 찬반 TOP10'], ['check', '검증·출처']];
+let R = null, runId = '', tab = 'overview', covMode = 'all';
+
+function sumSent(sent) {
+  if (!sent) return null;
+  const t = { pos: 0, neg: 0, uPos: 0, uNeg: 0, excluded: 0, reasons: [], coverage: [] };
+  for (const s of Object.values(sent)) { t.pos += s.pos; t.neg += s.neg; t.uPos += s.uPos; t.uNeg += s.uNeg; t.excluded += s.excluded; t.reasons.push(...s.reasons); }
+  const n = t.pos + t.neg, u = t.uPos + t.uNeg, p = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+  return { n, u, excluded: t.excluded, posPct: p(t.pos, n), negPct: p(t.neg, n), uPosPct: p(t.uPos, u), uNegPct: p(t.uNeg, u), reasons: t.reasons.sort((a, b) => b.count - a.count) };
+}
+const shareBar = (v, max) => `<span class="share" style="width:${Math.max(2, (v / (max || 1)) * 80)}px"></span>`;
+
+async function load() {
+  const list = await fetch('/api/boards').then((r) => r.json());
+  if (!list.length) { $('#view').innerHTML = '<div class="card">아직 분석 결과가 없습니다. <code>node scripts/boards.js</code> 로 만드세요.</div>'; return; }
+  runId = new URLSearchParams(location.search).get('run') || list[0];
+  $('#run').innerHTML = list.map((x) => `<option ${x === runId ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  $('#run').onchange = () => { location.search = '?run=' + encodeURIComponent($('#run').value); };
+  R = await fetch('/api/boards/' + encodeURIComponent(runId)).then((r) => r.json());
+  $('#meta').textContent = `보도·관심 ${R.start}~${R.end} · 법령 ${R.lawStart}~${R.end} · 수집 ${new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })}`;
+  for (const [id, f] of [['html', '현황보고서.html'], ['pdf', '현황보고서.pdf'], ['hwpx', '현황보고서.hwpx']]) {
+    const a = $('#dl-' + id), has = R.files.includes(f);
+    a.classList.toggle('off', !has);
+    a.href = `/api/boards/${encodeURIComponent(runId)}/file?name=${encodeURIComponent(f)}${id === 'html' ? '' : '&download'}`;
+  }
+  $('#tabs').innerHTML = TABS.map(([id, t]) => `<button data-t="${id}">${t}</button>`).join('');
+  $('#tabs').onclick = (e) => { if (e.target.dataset.t) { tab = e.target.dataset.t; render(); } };
+  render();
+}
+
+function render() {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
+  $('#view').innerHTML = ({ overview, coverage, popular, articles, laws, check })[tab]();
+  bindRows();
+  if (tab === 'check') loadClassifyReview();
+}
+
+function bindRows() {
+  document.querySelectorAll('tr.click').forEach((tr) => tr.onclick = () => {
+    const next = tr.nextElementSibling;
+    if (next?.classList.contains('detail')) return next.remove();
+    tr.insertAdjacentHTML('afterend', `<tr class="detail"><td colspan="${tr.children.length}">${tr.dataset.detail}</td></tr>`);
+  });
+  document.querySelectorAll('tr.art').forEach((tr) => tr.onclick = (e) => { if (!e.target.closest('a')) window.open(tr.dataset.url, '_blank', 'noopener'); });
+  document.querySelectorAll('.toggle button').forEach((b) => b.onclick = () => { covMode = b.dataset.m; render(); });
+}
+
+function overview() {
+  const B = R.boards, G = B.gaps.filter((g) => g.coverageRank <= R.top || (g.popularityRank && g.popularityRank <= R.top));
+  return `<div class="card ins"><h2>시사점</h2>${(R.insights || []).map((x) => `<p><b>${esc(x.title)}</b><br>${esc(x.text)}${x.check !== 'ok' ? `<br><span class="muted warn">※ ${esc(x.check)}</span>` : ''}</p>`).join('') || '<p class="muted">시사점이 없습니다.</p>'}
+  <p class="muted">시사점은 Claude Code가 아래 숫자만으로 쓴 초안입니다. 자료에 없는 숫자가 들어가면 표시합니다.</p></div>
+  <div class="card"><h2>보도 수 순위 vs 대중 관심 순위</h2><p class="basis">왼쪽은 정부·언론이 많이 다룬 주제, 오른쪽은 '많이 본 뉴스'에 많이 오른 주제입니다. 빨간 선은 보도보다 관심이 높은 주제입니다.</p>${R.slopeSvg || ''}
+  <table><tr><th>주제</th><th>보도 순위</th><th>보도 비중</th><th>관심 순위</th><th>관심 비중</th><th>차이(%p)</th></tr>
+  ${G.map((g) => `<tr><td>${esc(g.name)}</td><td class="num">${g.coverageRank}</td><td class="num">${g.coverageShare}%</td><td class="num">${g.popularityRank ?? '-'}</td><td class="num">${g.popularityShare}%</td><td class="num ${g.shareGap > 0 ? 'warn' : ''}">${g.shareGap > 0 ? '+' : ''}${g.shareGap}</td></tr>`).join('')}</table></div>`;
+}
+
+function coverage() {
+  const C = R.boards.coverage;
+  const key = covMode === 'gov' ? 'gov' : covMode === 'press' ? 'press' : 'count';
+  const rows = [...C.all].sort((a, b) => b[key] - a[key]).slice(0, R.top);
+  const max = Math.max(...rows.map((r) => r[key]));
+  const fixedOut = C.all.filter((r) => r.fixed && !rows.includes(r));
+  return `<div class="card"><h2>보도 수 TOP${R.top} 과학기술정책 주제</h2><p class="basis">${esc(C.basis)} 전체 ${C.totalDocs.toLocaleString()}건(정부 ${C.govTotal} · 언론 ${C.pressTotal}).</p>
+  <div class="toggle"><button data-m="all" class="${covMode === 'all' ? 'on' : ''}">전체</button><button data-m="gov" class="${covMode === 'gov' ? 'on' : ''}">정부 보도자료</button><button data-m="press" class="${covMode === 'press' ? 'on' : ''}">언론</button></div>
+  <table><tr><th>순위</th><th>주제</th><th>건수</th><th>정부</th><th>언론</th><th>주요 핵심어</th><th>최근 며칠(RSS)</th></tr>
+  ${rows.map((r, i) => `<tr class="click" data-detail="${esc(r.examples.map((e) => `<a href="${esc(e.url)}" target="_blank">${esc(e.title)}</a> <span class="muted">${esc(e.outlet)} ${e.date}</span>`).join('<br>') + '<br><span class=muted>언론사별: ' + Object.entries(r.byOutlet).map(([k, v]) => `${esc(k)} ${v}`).join(' · ') + '</span>')}">
+    <td class="num">${i + 1}</td><td>${esc(r.name)}${r.fixed ? '<span class="tag fixed">고정 주제</span>' : ''}</td><td>${shareBar(r[key], max)}${r[key]} <span class="muted">${key === 'count' ? r.share + '%' : ''}</span></td><td class="num">${r.gov}</td><td class="num">${r.press}</td><td class="muted">${esc(r.keywords.map((k) => k.w).join(', '))}</td><td class="num">${r.recentPartial}</td></tr>`).join('')}</table>
+  ${fixedOut.length ? `<p class="muted">고정 관심 주제(TOP${R.top} 밖): ${fixedOut.map((r) => `${esc(r.name)} ${r.rank}위 ${r.count}건`).join(' · ')}</p>` : ''}
+  <p class="muted">행을 누르면 기사 예시가 보입니다. ${esc(C.partialNote)}</p></div>`;
+}
+
+function popular() {
+  const P = R.boards.popularity, max = Math.max(...P.top.map((r) => r.points));
+  return `<div class="card"><h2>대중 관심 TOP${R.top} 과학기술정책 주제</h2><p class="basis">${esc(P.basis)} 순위 기사 ${P.rankedRows.toLocaleString()}건 중 과학기술정책 기사 ${P.stRows}건.</p>
+  <table><tr><th>순위</th><th>주제</th><th>관심 점수</th><th>오른 횟수</th><th>기사 수</th><th>오른 날 수</th><th>최고 순위</th></tr>
+  ${P.top.map((r) => `<tr><td class="num">${r.rank}</td><td>${esc(r.name)}${r.fixed ? '<span class="tag fixed">고정 주제</span>' : ''}</td><td>${shareBar(r.points, max)}${r.points} <span class="muted">${r.share}%</span></td><td class="num">${r.appearances}</td><td class="num">${r.articles}</td><td class="num">${r.days}</td><td class="num">${r.bestRank ?? '-'}</td></tr>`).join('')}</table></div>`;
+}
+
+function articles() {
+  const A = R.boards.articles;
+  return `<div class="card"><h2>많이 본 과학기술정책 기사 TOP${R.top}</h2><p class="basis">${esc(A.basis)} 과학기술정책 기사 ${A.total}건 중.</p>
+  <table><tr><th>순위</th><th>기사</th><th>주제</th><th>점수</th><th>오른 날 수</th><th>최고 순위</th><th>분야</th><th></th></tr>
+  ${A.top.map((a) => `<tr class="art" data-url="${esc(a.url)}" title="누르면 새 탭에서 기사가 열립니다"><td class="num">${a.rank}</td><td><a href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.title)}</a><br><span class="muted">연합뉴스 · ${a.first}</span></td><td>${esc(a.topic)}</td><td class="num">${a.points}</td><td class="num">${a.days}</td><td class="num">${a.bestRank}위</td><td>${esc(a.sections.join('·'))}</td>
+  <td><a class="open" href="${esc(a.url)}" target="_blank" rel="noopener">기사 열기 ↗</a></td></tr>`).join('')}</table>
+  <p class="muted">행 어디를 눌러도 기사 원문이 새 탭(지금 쓰는 브라우저)에서 열립니다.</p></div>`;
+}
+
+function laws() {
+  const L = R.boards.laws;
+  return `<div class="card"><h2>과학기술 법령 찬반 TOP${R.top} (의견 수 기준)</h2><p class="basis">${esc(L.basis)} 대상 법령 ${L.totalLaws}건, 의견 ${L.totalOpinions.toLocaleString()}건. '의견 수'는 제출 건수입니다(한 사람이 여러 번 낼 수 있음).</p>
+  <table><tr><th>순위</th><th>법령</th><th>의견 수</th><th>찬반 (제출 건수 기준)</th><th>서로 다른 글 기준</th></tr>
+  ${L.top.map((b) => { const s = sumSent(b.sentiment);
+    const detail = s ? s.reasons.slice(0, 8).map((r) => `<b>${r.label === '긍정' ? '찬성' : '반대'} · ${esc(r.reason)}</b> (${r.count}) ${r.quotes.map((q) => `<br><span class="muted">“${esc(q.text)}”</span>`).join('')}`).join('<br>') + `<br><span class="muted">판단 불가·관계없음 ${s.excluded}건은 비율에서 뺐습니다. 의견 ${b.read}건을 읽음(${b.pagesRead}/${b.lastPage}쪽을 고르게 뽑음).</span>` : '판정 없음';
+    return `<tr class="click" data-detail="${esc(detail)}"><td class="num">${b.rank}</td><td><a href="${esc(b.url)}" target="_blank" onclick="event.stopPropagation()">${esc(b.title)}</a><br><span class="muted">${esc(b.source)} · ${esc(b.org || '')} · ${b.status}${b.period ? ` · ${b.period.from}~${b.period.to}` : ''}</span></td><td class="num">${b.opinionCount.toLocaleString()}</td>
+    <td>${s && s.n ? `<div class="bar"><span class="pos" style="width:${s.posPct}%"></span><span class="neg" style="width:${s.negPct}%"></span></div>찬성 ${s.posPct}% · 반대 ${s.negPct}% <span class="muted">(${s.n}건)</span>` : '<span class="muted">판정할 의견 없음</span>'}</td>
+    <td>${s && s.u ? `찬성 ${s.uPosPct}% · 반대 ${s.uNegPct}% <span class="muted">(${s.u}건)</span>` : '-'}</td></tr>`; }).join('')}</table>
+  <p class="muted">행을 누르면 이유 유형과 대표 의견이 보입니다. 파란색 찬성, 빨간색 반대.</p></div>`;
+}
+
+function check() {
+  const S = R.sources || [];
+  return `<div class="grid2"><div class="card"><h2>주제 분류 표본 확인</h2><p class="basis">AI가 붙인 주제를 보지 않고 제목마다 맞는 주제를 고르세요. 고른 뒤에 AI 주제가 보이고 일치율이 계산됩니다.</p><div id="cr">불러오는 중…</div></div>
+  <div class="card"><h2>찬반 판정 표본 검토</h2><p class="basis">법령 의견 30건을 사람이 다시 판정해 AI 판정 일치율을 냅니다.</p>
+  ${R.hasStanceReview ? `<a class="btn" style="background:#22303f;color:#fff;padding:6px 12px;border-radius:6px" href="/review.html?run=${encodeURIComponent(runId)}" target="_blank">찬반 표본 검토 열기</a>` : '<span class="muted">판정 표본 없음</span>'}
+  <h2 style="margin-top:18px">출처별 수집 범위</h2><table class="src"><tr><th>출처</th><th>구분</th><th>범위</th><th>제목</th><th>과학기술</th></tr>
+  ${S.map((s) => `<tr><td>${esc(s.outlet)}</td><td>${s.kind === 'gov' ? '정부' : '언론'}</td><td>${s.error ? '<span class="warn">수집 오류</span>' : s.full ? '기간 전체' : `<span class="warn">일부(${s.since}부터)</span>`}</td><td class="num">${s.total ?? '-'}</td><td class="num">${s.st ?? '-'}</td></tr>`).join('')}
+  <tr><td>연합뉴스 많이 본 뉴스</td><td>대중 관심</td><td>${R.popularMeta.days}일 × ${esc(R.popularMeta.sections.join('·'))}${R.popularMeta.missing.length ? ` <span class="warn">(못 읽은 날 ${R.popularMeta.missing.length}일)</span>` : ''}</td><td class="num">${R.boards.popularity.rankedRows}</td><td class="num">${R.boards.popularity.stRows}</td></tr></table>
+  <p class="muted">쓰지 않은 출처: ${esc(R.excluded.join(', '))}</p>
+  <h2 style="margin-top:18px">주제 목록</h2>${R.topics.map((t) => `<div><b>${esc(t.name)}</b>${t.fixed ? '<span class="tag fixed">고정</span>' : ''} <span class="muted">${esc(t.keywords.join(', '))}</span></div>`).join('')}
+  </div></div>`;
+}
+
+async function loadClassifyReview(body) {
+  const url = `/api/boards/${encodeURIComponent(runId)}/classify-review`;
+  const s = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+  const opts = [...s.topics, '해당 없음'];
+  $('#cr').innerHTML = `<p><b>확인 ${s.reviewed}/${s.items.length}건</b>${s.rate !== null ? ` · AI와 일치 ${s.agree}건 (${s.rate}%)` : ''}</p>` +
+    s.items.map((x) => `<div class="cr" style="border-top:1px solid var(--line);padding:6px 0"><a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a> <span class="muted">${esc(x.outlet || '')}</span><br>
+    ${opts.map((o) => `<button data-i="${x.idx}" data-l="${esc(o)}" class="${x.human === o ? 'on' : ''}">${esc(o)}</button>`).join('')}
+    ${x.human ? `<br><span class="muted">AI: ${esc(x.ai)} ${x.ai === x.human ? '✔ 일치' : '✘ 불일치'}</span>` : ''}</div>`).join('');
+  $('#cr').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) loadClassifyReview({ idx: +b.dataset.i, label: b.dataset.l }); };
+}
+load();
+</script>
+</body>
+</html>
