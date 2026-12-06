@@ -116,8 +116,10 @@ const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<'
 const TABS = [['board', '종합현황판'], ['overview', '시사점·비교'], ['coverage', '보도 수 TOP10'], ['popular', '대중 관심 TOP10'], ['articles', '많이 본 기사 TOP10'], ['laws', '법령 찬반 TOP10'], ['check', '검증·출처'], ['search', '🔍 새 조사']];
 let R = null, runId = '', tab = 'board', covMode = 'all';
 // 공유용 한 장(서버 없이 열림): 만들 때 window.__BOARD__ 에 현황 자료를 넣는다
-const STATIC = window.__BOARD__ || null;
-const tabsShown = () => TABS.filter(([id]) => !(STATIC && id === 'search') && (R || id === 'search'));
+// 여러 결과를 담은 공개용(window.__BOARDS__, 최신순) 또는 예전 한 장(window.__BOARD__)
+const STATIC_LIST = window.__BOARDS__ || (window.__BOARD__ ? [window.__BOARD__] : null);
+const STATIC = STATIC_LIST ? STATIC_LIST[0] : null;
+const tabsShown = () => TABS.filter(([id]) => R || id === 'search');
 
 function sumSent(sent) {
   if (!sent) return null;
@@ -130,9 +132,15 @@ const shareBar = (v, max) => `<span class="share" style="width:${Math.max(2, (v 
 
 async function load() {
   if (STATIC) {
-    R = STATIC; runId = R.runId || '';
-    $('#run').hidden = true;
-    for (const id of ['html', 'pdf', 'hwpx']) { const f = '현황보고서.' + id, a = $('#dl-' + id); a.classList.toggle('off', !R.files.includes(f)); a.href = f; if (id !== 'html') a.setAttribute('download', f); }
+    const want = new URLSearchParams(location.search).get('run');
+    R = STATIC_LIST.find((x) => x.runId === want) || STATIC; runId = R.runId || '';
+    if (new URLSearchParams(location.search).get('tab')) tab = new URLSearchParams(location.search).get('tab');
+    if (STATIC_LIST.length > 1) {
+      $('#run').innerHTML = STATIC_LIST.map((x) => `<option value="${esc(x.runId)}" ${x === R ? 'selected' : ''}>보도 ${x.start}~${x.end}${x.keywords ? ` · 키워드 ${x.keywords.length}개` : ''}${x === STATIC ? ' (최신)' : ''}</option>`).join('');
+      $('#run').onchange = () => { location.search = '?run=' + encodeURIComponent($('#run').value); };
+    } else $('#run').hidden = true;
+    const dir = R.dir ? R.dir + '/' : '';
+    for (const id of ['html', 'pdf', 'hwpx']) { const f = '현황보고서.' + id, a = $('#dl-' + id); a.classList.toggle('off', !R.files.includes(f)); a.href = dir + f; if (id !== 'html') a.setAttribute('download', f); }
     return start();
   }
   const list = await fetch('/api/boards').then((r) => r.json());
@@ -377,6 +385,7 @@ function addCustom(k) {
 }
 
 function search() {
+  if (STATIC) return searchInfo();
   if (!KW) { fetch('/api/boards/keywords').then((r) => r.json()).then((d) => {
     KW = d;
     kwOff = new Set(lsGet(LS.off, null) ?? d.groups.flatMap((g) => (g.off || []).map((k) => k.toLowerCase())));
@@ -484,6 +493,25 @@ function bindSearch() {
     }
   };
   if ($('#kwAdd')) $('#kwAdd').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { addCustom(e.target.value); render(); setTimeout(() => $('#kwAdd')?.focus(), 0); } };
+}
+
+// 공개 페이지: 새 조사는 팀 컴퓨터의 로컬 대시보드에서 돌린다 (수집·Claude 분석이 그 컴퓨터에서 돌아가므로)
+function searchInfo() {
+  const local = 'http://localhost:3000/boards.html?tab=search';
+  return `<div class="srch"><div class="card"><h2>🔍 새 조사 — 원하는 기간·키워드로 다시 조사하기</h2>
+  <p class="basis">이 공개 페이지는 결과 보기용입니다. 새 조사는 기사·법령을 직접 모으고 Claude Code로 분석하므로, 저장소를 받은 팀 컴퓨터의 <b>로컬 대시보드</b>에서 실행합니다.</p>
+  <ol style="margin:6px 0 10px 18px;padding:0;line-height:1.9">
+    <li>저장소 받기(처음 한 번): <code>git clone https://github.com/krst0129/team2-policy-trends.git</code> → <code>git checkout eunseong/v3-collectors</code> (이미 받았으면 <code>git pull</code>)</li>
+    <li>폴더에서 서버 켜기: <code>node engine/server.js</code> (Node 24, Claude Code 로그인 필요)</li>
+    <li>새 조사 화면 열기: <a href="${local}" target="_blank">${local}</a> <span class="muted">(서버를 켠 컴퓨터에서만 열립니다)</span></li>
+  </ol>
+  <h2 style="margin-top:14px">새 조사에서 할 수 있는 것</h2>
+  <ul style="margin:4px 0 0 18px;padding:0;line-height:1.8">
+    <li><b>기간</b>: 보도·관심 최대 92일, 법령 최대 1년. 1주·1개월·3개월 / 3개월·6개월·1년 단추.</li>
+    <li><b>검색 키워드</b>: 기본 55개를 10개 분야 체크박스로 켜고 끄기, 직접 추가.</li>
+    <li><b>추천 키워드</b>: 최근 결과의 주제 핵심어 중 목록에 없는 말, 'AI 추천 받기'(Claude가 빠진 정책 키워드 제안).</li>
+    <li><b>실행</b>: 진행률(%) 표시, 끝나면 결과 목록에 쌓임. 법령 기간이 이전과 같으면 법령 찬반 결과를 재사용.</li>
+  </ul></div></div>`;
 }
 
 // 진행 중인 조사가 있으면 3초마다 상태를 읽어 머리말 배지와 진행 막대를 고친다
