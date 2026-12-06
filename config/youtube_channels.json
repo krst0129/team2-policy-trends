@@ -1,0 +1,22 @@
+{
+  "_설명": "유튜브 수집 대상 채널. 채널 ID는 2026-12-05에 각 기관 누리집의 유튜브 링크 또는 채널 페이지에서 직접 확인했다. 채널을 더하려면 youtube.com/channel/<ID> 를 열어 이름을 확인한 뒤 넣는다.",
+  "channels": [
+    { "id": "UCjeajitvt5U76154ynrVzAA", "name": "과학기술정보통신부", "kind": "정부" },
+    { "id": "UCIMOytYIzaUpoAM2bpT4JZQ", "name": "KTV 국민방송", "kind": "정부" },
+    { "id": "UCX6e_6KAnujyrIZ_nmvHotA", "name": "한국과학기술기획평가원(KISTEP)", "kind": "정부" },
+    { "id": "UCcQTRi69dsVYHN3exePtZ1A", "name": "KBS News", "kind": "언론" },
+    { "id": "UC922aAfhLT2YaMl8Dl7YAkg", "name": "MBCNEWS", "kind": "언론" },
+    { "id": "UCkinYTS9IHqOEwR1Sze2JTw", "name": "SBS 뉴스", "kind": "언론" },
+    { "id": "UCsU-I-vHLiaMfV_ceaYz5rQ", "name": "JTBC News", "kind": "언론" },
+    { "id": "UChlgI3UHCOnwUGzWzbJ3H5w", "name": "YTN", "kind": "언론" },
+    { "id": "UCTHCOPwqNfZ0uiKOvFyhGwg", "name": "연합뉴스TV", "kind": "언론" },
+    { "id": "UCWlV3Lz_55UaX4JsMj-z__Q", "name": "뉴스TVCHOSUN", "kind": "언론" },
+    { "id": "UCG9aFJTZ-lMCHAiO1KJsirg", "name": "MBN News", "kind": "언론" }
+  ],
+  "limits": {
+    "_설명": "할당량 보호. 하루 기본 10,000단위. 목록·통계·댓글 요청은 각 1단위.",
+    "maxPagesPerChannel": 80,
+    "commentVideosPerKeyword": 5,
+    "commentsPerVideo": 100
+  }
+}
