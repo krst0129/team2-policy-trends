@@ -88,7 +88,7 @@ async function api(req, res, url) {
     if (!tid || !fs.existsSync(path.join(RUNS, tid))) return send(res, 404, { error: '없는 분석' });
     const dir = path.join(RUNS, tid);
     if (!p[3] && m === 'GET') return send(res, 200, readJson(path.join(dir, '분석결과.json')));
-    if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir));
+    if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir, url.searchParams.get('reviewer') || ''));
     if (p[3] === 'review' && m === 'POST') { const b = await readBody(req); try { return send(res, 200, setLabel(dir, Number(b.idx), b.label ?? null, b.reviewer)); } catch (e) { return send(res, 400, { error: e.message }); } }
   }
   // v3 현황 넷 + 보고서 (scripts/boards.js 결과)
