@@ -6,6 +6,8 @@ import { ROOT, RUNS, readJson, config, loadEnv, tallyReasons as tally } from './
 import { createRun, resumeRegion, cancelHandoff, getStatus, listRuns, startExport, exportStatus, handoffIssueDraft, claudeInfo, maybePublish } from './pipeline.js';
 import { exportCaps } from './export.js';
 import { reviewState, setLabel } from './trends/review.js';
+import { keywordConfig, defaultKeywords, frequentCandidates, suggestKeywords } from './trends/keywords.js';
+import { startBoardRun, boardRunStatus } from './trends/boardRun.js';
 
 loadEnv();
 const PORT = +(process.env.PORT || 3000);
@@ -93,11 +95,17 @@ async function api(req, res, url) {
   }
   // v3 현황 넷 + 보고서 (scripts/boards.js 결과)
   if (p[1] === 'boards') {
+    // 새 조사: 키워드 목록·추천, 실행, 진행 상태
+    if (p[2] === 'keywords' && m === 'GET') { const c = keywordConfig(); return send(res, 200, { groups: c.groups, limits: c.limits, defaults: defaultKeywords(), frequent: frequentCandidates(defaultKeywords()) }); }
+    if (p[2] === 'frequent' && m === 'POST') { const b = await readBody(req); return send(res, 200, frequentCandidates(b.selected || [])); }
+    if (p[2] === 'suggest' && m === 'POST') { const b = await readBody(req); try { return send(res, 200, { items: await suggestKeywords(b.selected || [], { hint: String(b.hint || '').slice(0, 100) }) }); } catch (e) { return send(res, 500, { error: e.message }); } }
+    if (p[2] === 'run' && m === 'POST') { try { return send(res, 200, startBoardRun(await readBody(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (p[2] === 'run' && m === 'GET') return send(res, 200, boardRunStatus());
     let raw = ''; try { raw = decodeURIComponent(p[2] || ''); } catch { /* 잘못된 주소 */ }
     const bid = raw && /^[\w가-힣-]+$/.test(raw) ? raw : null;
     if (!p[2] && m === 'GET') {
       const list = fs.existsSync(RUNS) ? fs.readdirSync(RUNS).filter((d) => fs.existsSync(path.join(RUNS, d, '현황.json'))).sort().reverse() : [];
-      return send(res, 200, list);
+      return send(res, 200, list.map((id) => { const c = readJson(path.join(RUNS, id, '검색조건.json'), null) || readJson(path.join(RUNS, id, '현황.json'), {}); return { id, start: c.start, end: c.end, lawStart: c.lawStart, keywords: c.keywords?.length ?? null }; }));
     }
     if (!bid || !fs.existsSync(path.join(RUNS, bid, '현황.json'))) return send(res, 404, { error: '없는 현황' });
     const dir = path.join(RUNS, bid);

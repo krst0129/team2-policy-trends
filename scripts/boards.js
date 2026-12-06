@@ -1,6 +1,9 @@
 // 과학기술정책 대중 동향 현황 넷 + 시사점 보고서.
 //   1) 보도 수 TOP10 주제  2) 대중 관심 TOP10 주제  3) 많이 본 기사 TOP10  4) 법령 찬반 TOP10(6개월)
-// 사용: node scripts/boards.js [--start 2026-11-05 --end 2026-12-05] [--law-start 2026-06-05] [--from runs/<폴더>] [--no-export]
+// 사용: node scripts/boards.js [--start 2026-11-05 --end 2026-12-05] [--law-start 2026-06-05] [--keywords-file 키워드.json] [--from runs/<폴더>] [--no-export]
+//   키워드: 제목에 하나라도 있으면 과학기술 관련 제목으로 모은다. 없으면 config/keywords_v3.json 의 기본 키워드.
+//   검색 조건은 결과 폴더의 검색조건.json 에 남기고, --from 으로 이어서 돌릴 때 그대로 쓴다.
+//   법령 기간이 같은 이전 결과가 있으면 법령·찬반 판정 결과를 가져다 쓴다(--fresh-laws 로 끔).
 // 단계마다 원자료/에 저장하고, --from 으로 다시 돌리면 이미 끝난 단계는 건너뛴다(중간에 멈춰도 이어서 실행).
 // 결과: runs/<시각>_현황/
 //   현황.json, 현황보고서.html(.pdf/.hwpx)  — 제목·링크·짧은 인용만, 이름 없음
@@ -9,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadEnv, RUNS, ROOT, readJson, writeJson } from '../engine/util.js';
 import { claudeStatus } from '../engine/claude.js';
-import { gatherTitles, ST } from '../engine/trends/titles.js';
+import { gatherTitles } from '../engine/trends/titles.js';
+import { defaultKeywords, cleanKeywords, keywordMatcher } from '../engine/trends/keywords.js';
 import { yonhapRanked } from '../engine/trends/popular.js';
 import { buildTopics, classify, classificationSample } from '../engine/trends/topics.js';
 import { scienceLaws, billContent } from '../engine/trends/laws.js';
@@ -23,9 +27,6 @@ loadEnv();
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d; };
 const log = (m) => console.log(`[${new Date().toTimeString().slice(0, 8)}] ${m}`);
 const ymd = (t) => new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
-const end = arg('end', ymd(Date.now()));
-const start = arg('start', ymd(new Date(end) - 30 * 864e5));
-const lawStart = arg('law-start', ymd(new Date(end) - 182 * 864e5));
 const cfg = readJson(path.join(ROOT, 'config', 'topics_v3.json'), { required: [], top: 10 });
 const TOP = cfg.top || 10;
 
@@ -36,6 +37,16 @@ const stamp = new Date(Date.now() + 9 * 3600e3).toISOString().replace(/[-:]/g, '
 const runDir = arg('from') ? path.resolve(arg('from')) : path.join(RUNS, `${stamp}_현황`);
 const RAW = path.join(runDir, '원자료');
 fs.mkdirSync(RAW, { recursive: true });
+// 검색 조건: 명령줄 > 결과 폴더에 남긴 조건 > 기본값
+const saved = readJson(path.join(runDir, '검색조건.json'), {});
+const end = arg('end', saved.end || ymd(Date.now()));
+const start = arg('start', saved.start || ymd(new Date(end) - 30 * 864e5));
+const lawStart = arg('law-start', saved.lawStart || ymd(new Date(end) - 182 * 864e5));
+const keywords = cleanKeywords(arg('keywords-file') ? readJson(path.resolve(arg('keywords-file')), []) : saved.keywords || defaultKeywords());
+if (!keywords.length) { console.error('검색 키워드가 없습니다'); process.exit(1); }
+if (!(start <= end && lawStart <= end)) { console.error('기간이 잘못되었습니다'); process.exit(1); }
+writeJson(path.join(runDir, '검색조건.json'), { start, end, lawStart, keywords });
+const isST = keywordMatcher(keywords);
 // 단계 결과를 파일로 남기고, 있으면 다시 쓰지 않는다
 async function step(name, fn) {
   const f = path.join(RAW, name + '.json');
@@ -44,13 +55,13 @@ async function step(name, fn) {
   writeJson(f, v);
   return v;
 }
-log(`기간 ${start}~${end}, 법령 ${lawStart}~${end} → ${runDir}`);
+log(`기간 ${start}~${end}, 법령 ${lawStart}~${end}, 키워드 ${keywords.length}개 → ${runDir}`);
 
 // 1. 제목 모으기
-const titles = await step('1_제목', () => gatherTitles({ start, end }, log));
+const titles = await step('1_제목', () => gatherTitles({ start, end, match: isST }, log));
 // 2. 연합뉴스 많이 본 뉴스
 const ranked = await step('2_많이본뉴스', () => yonhapRanked({ start, end }, log));
-const rankedST = ranked.rows.filter((r) => ST.test(r.title));
+const rankedST = ranked.rows.filter((r) => isST(r.title));
 log(`많이 본 뉴스 중 과학기술 관련 제목 ${rankedST.length}건`);
 // 3. 주제 목록 (보도 제목 + 많이 본 뉴스 제목의 핵심어 빈도)
 const topicSet = await step('3_주제', () => buildTopics([...titles.docs, ...rankedST.map((r) => ({ title: r.title, url: r.url }))], { fixed: [...cfg.required, ...(cfg.exclude || []).map((x) => ({ name: x.name, keywords: x.keywords }))], count: 20 }, log));
@@ -60,7 +71,7 @@ const classified = await step('4_분류', async () => {
   const c = await classify(all, topicSet.topics, log);
   return { docs: c.filter((d) => d._k === 'doc').map(({ _k, ...d }) => d), rankTopics: Object.fromEntries(c.filter((d) => d._k === 'rank').map((d) => [d.title, { topic: d.topic, kw: d.kw }])) };
 });
-const rows0 = ranked.rows.map((r) => ({ ...r, topic: ST.test(r.title) ? (classified.rankTopics[r.title]?.topic ?? null) : 0 }));
+const rows0 = ranked.rows.map((r) => ({ ...r, topic: isST(r.title) ? (classified.rankTopics[r.title]?.topic ?? null) : 0 }));
 
 // 분석·통계에서 빼는 주제 (config/topics_v3.json 의 exclude): 기사는 순위·비중·시사점에서 빼고 뺀 건수만 남긴다
 const exRules = (cfg.exclude || []).map((x) => ({ ...x, re: new RegExp(x.match) }));
@@ -72,7 +83,14 @@ const excludedInfo = { topics: topicSet.topics.filter((t) => exIds.has(t.id)).ma
   docs: classified.docs.filter((d) => d.full && exIds.has(d.topic)).length, rankedRows: rows0.filter((r) => exIds.has(r.topic)).length };
 if (exIds.size) log(`분석에서 뺀 주제: ${excludedInfo.topics.join(', ')} — 보도 ${excludedInfo.docs}건, 많이 본 뉴스 순위 기사 ${excludedInfo.rankedRows}건`);
 
-// 5. 법령 (6개월)
+// 5. 법령 (6개월). 같은 법령 기간의 이전 결과가 있으면 법령 목록·찬반 판정·법안 내용을 가져다 쓴다(키워드와 관계없음)
+if (!fs.existsSync(path.join(RAW, '5_법령.json')) && !process.argv.includes('--fresh-laws')) {
+  const prev = fs.readdirSync(RUNS).filter((d) => path.join(RUNS, d) !== runDir).sort().reverse().find((d) => {
+    const c = readJson(path.join(RUNS, d, '검색조건.json'), null) || readJson(path.join(RUNS, d, '현황.json'), {});
+    return c.lawStart === lawStart && c.end === end && ['5_법령', '6_찬반판정', '5b_법안내용'].every((f) => fs.existsSync(path.join(RUNS, d, '원자료', f + '.json')));
+  });
+  if (prev) { for (const f of ['5_법령', '6_찬반판정', '5b_법안내용']) fs.copyFileSync(path.join(RUNS, prev, '원자료', f + '.json'), path.join(RAW, f + '.json')); log(`법령: 같은 기간의 이전 결과(${prev})를 가져다 씀`); }
+}
 const laws = await step('5_법령', () => scienceLaws({ start: lawStart, end, top: TOP }, log));
 // 6. 찬반 판정
 const judged = await step('6_찬반판정', async () => {
@@ -128,7 +146,7 @@ const ins = (await step('7_시사점', () => insights(facts, log))).map((x) => c
 
 const result = {
   createdAt: new Date().toISOString(), collectedAt: new Date(fs.statSync(path.join(RAW, '1_제목.json')).mtime).toISOString(),
-  start, end, lawStart, top: TOP,
+  start, end, lawStart, top: TOP, keywords,
   topics, excludedTopics: excludedInfo, keywordFreq: topicSet.freq.slice(0, 50),
   boards: { coverage, popularity, articles, laws: lawsBoard, gaps: G },
   slopeSvg: slopeSvg(G, TOP), insights: ins, sources: titles.sources, popularMeta: { days: ranked.days, missing: ranked.missing, sections: ranked.sections },

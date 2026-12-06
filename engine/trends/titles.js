@@ -65,10 +65,10 @@ async function joongangDays({ start, end }, log) {
 }
 
 // 반환: { docs:[{title,date,url,source,outlet,kind:'gov'|'press',full}], sources:[{outlet,kind,full,since,total,st}] }
-export async function gatherTitles({ start, end }, log = () => {}) {
+export async function gatherTitles({ start, end, match = (t) => ST.test(t) }, log = () => {}) {
   const docs = [], sources = [];
   const push = (list, outlet, kind, full, since = start) => {
-    const st = list.filter((x) => x.title && ST.test(x.title));
+    const st = list.filter((x) => x.title && match(x.title));
     sources.push({ outlet, kind, full, since, total: list.length, st: st.length });
     for (const x of st) docs.push({ title: x.title.slice(0, 160), date: x.date, url: x.url, outlet, kind, full, ...(x.org && { org: x.org }) });
   };

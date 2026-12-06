@@ -70,6 +70,26 @@
   .lawsum .tag { margin:2px 2px 0 0; }
   ol.lawkeys { margin:8px 0 0; padding-left:20px; font-size:12px; color:#444; } ol.lawkeys li { margin:3px 0; } ol.lawkeys b { color:#191919; }
   #tip { position:fixed; pointer-events:none; background:#1f2933; color:#fff; font-size:12px; padding:6px 9px; border-radius:6px; max-width:320px; z-index:9; display:none; line-height:1.45; }
+  /* 새 조사 */
+  .srch label.f { display:inline-flex; flex-direction:column; font-size:12px; color:var(--muted); margin:0 10px 8px 0; }
+  .srch input[type=date], .srch input[type=text] { font:inherit; font-size:13px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; color:var(--ink); }
+  .srch .pre button, .srch .acts button { font:inherit; font-size:12px; padding:4px 10px; margin:0 4px 4px 0; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; }
+  .srch .pre button:hover, .srch .acts button:hover { border-color:var(--blue); color:var(--blue); }
+  .kwg { border-top:1px solid var(--line); padding:8px 0; }
+  .kwg > label { font-weight:bold; font-size:13px; cursor:pointer; }
+  .kwg .n { font-weight:normal; color:var(--muted); font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .chip { display:inline-flex; align-items:center; gap:4px; font-size:12.5px; padding:2px 9px; border:1px solid var(--line); border-radius:14px; background:#fff; cursor:pointer; user-select:none; }
+  .chip input { margin:0; }
+  .chip.on { background:#e8f1fb; border-color:#9cc0e8; }
+  .chip .x { border:0; background:none; color:var(--muted); cursor:pointer; padding:0 0 0 2px; font-size:13px; }
+  .chip.sug { border-style:dashed; } .chip.sug:hover { border-color:var(--blue); color:var(--blue); }
+  .chip.sug small { color:var(--muted); }
+  .runbtn { font:inherit; font-size:15px; font-weight:bold; padding:9px 22px; border:0; border-radius:8px; background:var(--blue); color:#fff; cursor:pointer; }
+  .runbtn:disabled { background:#9aa8b6; cursor:default; }
+  .prog { height:12px; background:#e9edf2; border-radius:6px; overflow:hidden; margin:10px 0 4px; } .prog span { display:block; height:100%; background:var(--blue); transition:width .4s; }
+  .msg { font-size:13px; margin-top:6px; } .msg.err { color:var(--red); }
+  #runBadge { background:#2c6fbb; padding:3px 9px; border-radius:10px; font-size:12px; cursor:pointer; }
   @media (max-width:980px) { .kpis { grid-template-columns:repeat(2,1fr); } .row.r21, .row.r11 { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -78,6 +98,7 @@
   <h1>과학기술정책 민심 레이더<small>정부·언론이 알린 것과 대중이 본 것</small></h1>
   <select id="run" aria-label="분석 결과 선택"></select>
   <span class="meta" id="meta"></span>
+  <span id="runBadge" hidden></span>
   <span class="dl">
     <a class="btn" id="dl-html" target="_blank">보고서 보기</a>
     <a class="btn" id="dl-pdf">PDF</a>
@@ -92,10 +113,11 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const TABS = [['board', '종합현황판'], ['overview', '시사점·비교'], ['coverage', '보도 수 TOP10'], ['popular', '대중 관심 TOP10'], ['articles', '많이 본 기사 TOP10'], ['laws', '법령 찬반 TOP10'], ['check', '검증·출처']];
+const TABS = [['board', '종합현황판'], ['overview', '시사점·비교'], ['coverage', '보도 수 TOP10'], ['popular', '대중 관심 TOP10'], ['articles', '많이 본 기사 TOP10'], ['laws', '법령 찬반 TOP10'], ['check', '검증·출처'], ['search', '🔍 새 조사']];
 let R = null, runId = '', tab = 'board', covMode = 'all';
 // 공유용 한 장(서버 없이 열림): 만들 때 window.__BOARD__ 에 현황 자료를 넣는다
 const STATIC = window.__BOARD__ || null;
+const tabsShown = () => TABS.filter(([id]) => !(STATIC && id === 'search') && (R || id === 'search'));
 
 function sumSent(sent) {
   if (!sent) return null;
@@ -114,9 +136,11 @@ async function load() {
     return start();
   }
   const list = await fetch('/api/boards').then((r) => r.json());
-  if (!list.length) { $('#view').innerHTML = '<div class="card">아직 분석 결과가 없습니다. <code>node scripts/boards.js</code> 로 만드세요.</div>'; return; }
-  runId = new URLSearchParams(location.search).get('run') || list[0];
-  $('#run').innerHTML = list.map((x) => `<option ${x === runId ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  pollRun();
+  if (!list.length) { $('#run').hidden = true; tab = 'search'; return start(); }
+  runId = new URLSearchParams(location.search).get('run') || list[0].id;
+  if (new URLSearchParams(location.search).get('tab')) tab = new URLSearchParams(location.search).get('tab');
+  $('#run').innerHTML = list.map((x) => `<option value="${esc(x.id)}" ${x.id === runId ? 'selected' : ''}>${esc(x.id)}${x.start ? ` · 보도 ${x.start.slice(5)}~${x.end.slice(5)}` : ''}${x.keywords ? ` · 키워드 ${x.keywords}개` : ''}</option>`).join('');
   $('#run').onchange = () => { location.search = '?run=' + encodeURIComponent($('#run').value); };
   R = await fetch('/api/boards/' + encodeURIComponent(runId)).then((r) => r.json());
   for (const [id, f] of [['html', '현황보고서.html'], ['pdf', '현황보고서.pdf'], ['hwpx', '현황보고서.hwpx']]) {
@@ -128,15 +152,17 @@ async function load() {
 }
 
 function start() {
-  $('#meta').textContent = `보도·관심 ${R.start}~${R.end} · 법령 ${R.lawStart}~${R.end} · 수집 ${new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })}`;
-  $('#tabs').innerHTML = TABS.map(([id, t]) => `<button data-t="${id}">${t}</button>`).join('');
+  if (R) $('#meta').textContent = `보도·관심 ${R.start}~${R.end} · 법령 ${R.lawStart}~${R.end} · 수집 ${new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })}`;
+  $('#tabs').innerHTML = tabsShown().map(([id, t]) => `<button data-t="${id}">${t}</button>`).join('');
   $('#tabs').onclick = (e) => { if (e.target.dataset.t) { tab = e.target.dataset.t; render(); } };
   render();
 }
 
 function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
-  $('#view').innerHTML = ({ board, overview, coverage, popular, articles, laws, check })[tab]();
+  if (!tabsShown().some(([id]) => id === tab)) tab = tabsShown()[0][0];
+  $('#view').innerHTML = ({ board, overview, coverage, popular, articles, laws, check, search })[tab]();
+  if (tab === 'search') { bindSearch(); return; }
   bindTips();
   bindRows();
   if (tab === 'check') loadClassifyReview();
@@ -306,6 +332,7 @@ function check() {
   ${S.map((s) => `<tr><td>${esc(s.outlet)}</td><td>${s.kind === 'gov' ? '정부' : '언론'}</td><td>${s.error ? '<span class="warn">수집 오류</span>' : s.full ? '기간 전체' : `<span class="warn">일부(${s.since}부터)</span>`}</td><td class="num">${s.total ?? '-'}</td><td class="num">${s.st ?? '-'}</td></tr>`).join('')}
   <tr><td>연합뉴스 많이 본 뉴스</td><td>대중 관심</td><td>${R.popularMeta.days}일 × ${esc(R.popularMeta.sections.join('·'))}${R.popularMeta.missing.length ? ` <span class="warn">(못 읽은 날 ${R.popularMeta.missing.length}일)</span>` : ''}</td><td class="num">${R.boards.popularity.rankedRows}</td><td class="num">${R.boards.popularity.stRows}</td></tr></table>
   <p class="muted">쓰지 않은 출처: ${esc(R.excluded.join(', '))}</p>${R.excludedTopics?.topics?.length ? `<p class="muted"><b>분석에서 뺀 주제</b>: ${esc(R.excludedTopics.topics.join(', '))} — ${esc(R.excludedTopics.reason)} (보도 ${R.excludedTopics.docs}건, 많이 본 뉴스 ${R.excludedTopics.rankedRows}건)</p>` : ''}
+  ${R.keywords?.length ? `<h2 style="margin-top:18px">검색 키워드 ${R.keywords.length}개</h2><p class="muted">제목에 하나라도 들어 있으면 과학기술 관련 제목으로 모았습니다(법령은 키워드와 관계없음).</p><div class="chips">${R.keywords.map((k) => `<span class="chip">${esc(k)}</span>`).join('')}</div>` : ''}
   <h2 style="margin-top:18px">주제 목록</h2>${R.topics.map((t) => `<div><b>${esc(t.name)}</b> <span class="muted">${esc(t.keywords.join(', '))}</span></div>`).join('')}
   </div></div>`;
 }
@@ -321,6 +348,160 @@ async function loadClassifyReview(body) {
     ${x.human ? `<br><span class="muted">AI: ${esc(x.ai)} ${x.ai === x.human ? '✔ 일치' : '✘ 불일치'}</span>` : ''}</div>`).join('');
   $('#cr').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) loadClassifyReview({ idx: +b.dataset.i, label: b.dataset.l }); };
 }
+// ---------- 새 조사: 기간·검색 키워드 고르기, 실행, 진행률 ----------
+const LS = { off: 'radar.kw.off', custom: 'radar.kw.custom', period: 'radar.period' };
+const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const kstToday = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+const shiftDays = (ymd, n) => new Date(new Date(ymd + 'T00:00:00Z').getTime() + n * 864e5).toISOString().slice(0, 10);
+let KW = null, sugAI = [], sugMsg = '', runState = null, pollTimer = null;
+// 꺼 둔 키워드(소문자)와 사용자가 넣은 키워드 [{k, on}]
+let kwOff = null, kwCustom = lsGet(LS.custom, []);
+let period = null;
+
+function selectedKeywords() {
+  const out = [];
+  for (const g of KW.groups) for (const k of g.keywords) if (!kwOff.has(k.toLowerCase())) out.push(k);
+  for (const c of kwCustom) if (c.on) out.push(c.k);
+  return [...new Set(out)];
+}
+const saveKw = () => { lsSet(LS.off, [...kwOff]); lsSet(LS.custom, kwCustom); };
+function addCustom(k) {
+  k = String(k || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  if (!k) return;
+  const inGroup = KW.groups.some((g) => g.keywords.some((x) => x.toLowerCase() === k.toLowerCase()));
+  if (inGroup) kwOff.delete(k.toLowerCase());
+  else { const c = kwCustom.find((x) => x.k.toLowerCase() === k.toLowerCase()); if (c) c.on = true; else kwCustom.push({ k, on: true }); }
+  sugAI = sugAI.filter((x) => x.keyword.toLowerCase() !== k.toLowerCase());
+  saveKw();
+}
+
+function search() {
+  if (!KW) { fetch('/api/boards/keywords').then((r) => r.json()).then((d) => {
+    KW = d;
+    kwOff = new Set(lsGet(LS.off, null) ?? d.groups.flatMap((g) => (g.off || []).map((k) => k.toLowerCase())));
+    const end = kstToday();
+    period = lsGet(LS.period, null) || { start: shiftDays(end, -30), end, lawStart: shiftDays(end, -182) };
+    if (period.end > end) period.end = end;
+    if (tab === 'search') render();
+  }); return '<div class="card">키워드 목록 불러오는 중…</div>'; }
+  const sel = selectedKeywords(), lim = { newsMaxDays: 92, lawMaxDays: 366, ...KW.limits };
+  const chip = (k, on, extra = '') => `<label class="chip ${on ? 'on' : ''}"><input type="checkbox" data-kw="${esc(k)}" ${on ? 'checked' : ''}>${esc(k)}${extra}</label>`;
+  const groups = KW.groups.map((g, gi) => {
+    const n = g.keywords.filter((k) => !kwOff.has(k.toLowerCase())).length;
+    return `<div class="kwg"><label><input type="checkbox" data-grp="${gi}" ${n === g.keywords.length ? 'checked' : ''} ${n && n < g.keywords.length ? 'data-mixed="1"' : ''}> ${esc(g.name)} <span class="n">${n}/${g.keywords.length}</span></label>
+      <div class="chips">${g.keywords.map((k) => chip(k, !kwOff.has(k.toLowerCase()))).join('')}</div></div>`;
+  }).join('');
+  const custom = `<div class="kwg"><label>내가 넣은 키워드 <span class="n">${kwCustom.filter((c) => c.on).length}/${kwCustom.length}</span></label>
+    <div class="chips">${kwCustom.map((c) => chip(c.k, c.on, `<button class="x" data-del="${esc(c.k)}" title="목록에서 지우기">×</button>`)).join('') || '<span class="muted">아래 칸에 넣거나 추천 키워드를 누르면 여기에 들어갑니다.</span>'}</div>
+    <div style="margin-top:8px"><input type="text" id="kwAdd" placeholder="키워드 입력 후 Enter (예: 연구보안, 국가전략기술)" style="width:320px"> <span class="acts"><button data-act="add">추가</button></span></div></div>`;
+  const have = new Set(sel.map((k) => k.toLowerCase()));
+  const freq = (KW.frequent?.items || []).filter((x) => !have.has(x.keyword.toLowerCase()));
+  const r = runState;
+  const busy = r && r.running;
+  return `<div class="srch">
+  <div class="card"><h2>조사 기간</h2>
+    <p class="basis">보도·관심은 최대 ${lim.newsMaxDays}일, 법령 찬반은 최대 ${lim.lawMaxDays}일. 끝 날짜는 둘이 같습니다.</p>
+    <label class="f">보도·관심 시작<input type="date" id="pStart" value="${period.start}" max="${kstToday()}"></label>
+    <label class="f">끝 날짜<input type="date" id="pEnd" value="${period.end}" max="${kstToday()}"></label>
+    <label class="f">법령 시작<input type="date" id="pLaw" value="${period.lawStart}" max="${kstToday()}"></label>
+    <div class="pre">보도·관심 <button data-news="7">1주</button><button data-news="14">2주</button><button data-news="30">1개월</button><button data-news="91">3개월</button>
+      &nbsp; 법령 <button data-law="91">3개월</button><button data-law="182">6개월</button><button data-law="365">1년</button>
+      &nbsp; <button data-today="1">끝 날짜를 오늘로</button></div>
+  </div>
+  <div class="card"><h2>검색 키워드 <span class="muted">${sel.length}개 선택</span></h2>
+    <p class="basis">기사·보도자료·많이 본 뉴스 제목에 고른 키워드가 하나라도 있으면 과학기술 관련 제목으로 모읍니다. 띄어쓰기가 있는 키워드는 낱말이 모두 들어 있어야 맞습니다. 법령은 키워드와 관계없이 과방위 소관 법안과 과기정통부·우주항공청·원안위 입법예고를 모읍니다.</p>
+    <div class="acts"><button data-act="all">모두 선택</button><button data-act="none">모두 해제</button><button data-act="reset">기본값으로</button></div>
+    ${groups}${custom}
+  </div>
+  <div class="card"><h2>추천 키워드</h2>
+    <p class="basis">누르면 '내가 넣은 키워드'에 켜진 채로 들어갑니다. 추천은 제안일 뿐이니 맞는 것만 고르세요.</p>
+    <b style="font-size:13px">최근 결과 제목에 자주 나온 낱말</b> <span class="muted">${KW.frequent?.run ? `${esc(KW.frequent.run)} · ${esc(KW.frequent.period || '')} · 숫자는 제목 수` : '아직 결과 없음'}</span>
+    <div class="chips">${freq.map((x) => `<span class="chip sug" data-sug="${esc(x.keyword)}">+ ${esc(x.keyword)} <small>${x.count}</small></span>`).join('') || '<span class="muted">없음</span>'}</div>
+    <div style="margin-top:12px"><b style="font-size:13px">AI 추천</b> <span class="muted">Claude Code가 지금 목록에 빠진 과학기술정책 키워드를 제안합니다(30초~1분).</span></div>
+    <div style="margin-top:6px"><input type="text" id="sugHint" placeholder="더 보고 싶은 분야(선택, 예: 기후테크, 연구보안)" style="width:320px"> <span class="acts"><button data-act="suggest">AI 추천 받기</button></span></div>
+    <div class="msg">${esc(sugMsg)}</div>
+    <div class="chips">${sugAI.filter((x) => !have.has(x.keyword.toLowerCase())).map((x) => `<span class="chip sug" data-sug="${esc(x.keyword)}" title="${esc(x.group)} · ${esc(x.why)}">+ ${esc(x.keyword)} <small>${esc(x.why)}</small></span>`).join('')}</div>
+  </div>
+  <div class="card"><h2>조사 실행</h2>
+    <p class="basis">제목 수집 → 연합뉴스 많이 본 뉴스 → 주제 목록·분류 → 법령 의견·찬반 판정 → 시사점·보고서 순서로 돌립니다. 1개월 기준 40분~1시간 걸리고, 법령 기간이 이전 결과와 같으면 법령 찬반은 이전 결과를 가져다 써서 더 빨라집니다. 창을 닫아도 계속 돌아갑니다.</p>
+    <button class="runbtn" id="runGo" ${busy ? 'disabled' : ''}>${busy ? '조사 진행 중…' : `이 조건으로 조사 실행 (키워드 ${sel.length}개)`}</button>
+    <div id="runBox">${runBox()}</div>
+  </div></div>`;
+}
+
+function runBox() {
+  const r = runState;
+  if (!r || r.idle) return '';
+  const cond = r.cond ? `<span class="muted">${esc(r.id)} · 보도 ${r.cond.start}~${r.cond.end} · 법령 ${r.cond.lawStart}~ · 키워드 ${r.cond.keywords.length}개</span>` : '';
+  if (r.running) return `<div class="prog"><span style="width:${r.pct}%"></span></div><b>${r.pct}%</b> ${esc(r.label)}<br>${cond}<div class="muted">${esc((r.last || []).at(-1) || '')}</div>`;
+  if (r.done) return `<p class="msg">✔ 최근 조사 완료 ${cond} <a href="?run=${encodeURIComponent(r.id)}">결과 보기 →</a></p>`;
+  return `<p class="msg err">최근 조사가 끝나지 못했습니다 (${esc(r.error || '중단됨')}) ${cond}</p>`;
+}
+
+function bindSearch() {
+  const v = $('#view');
+  v.querySelectorAll('input[data-mixed]').forEach((x) => { x.indeterminate = true; });
+  const setPeriod = () => { lsSet(LS.period, period); render(); };
+  v.onchange = (e) => {
+    const t = e.target;
+    if (t.dataset.kw !== undefined) {
+      const k = t.dataset.kw, c = kwCustom.find((x) => x.k === k);
+      if (c) c.on = t.checked; else if (t.checked) kwOff.delete(k.toLowerCase()); else kwOff.add(k.toLowerCase());
+      saveKw(); return render();
+    }
+    if (t.dataset.grp !== undefined) { for (const k of KW.groups[+t.dataset.grp].keywords) t.checked ? kwOff.delete(k.toLowerCase()) : kwOff.add(k.toLowerCase()); saveKw(); return render(); }
+    if (t.id === 'pStart') { period.start = t.value; return setPeriod(); }
+    if (t.id === 'pEnd') { period.end = t.value; return setPeriod(); }
+    if (t.id === 'pLaw') { period.lawStart = t.value; return setPeriod(); }
+  };
+  v.onclick = async (e) => {
+    const b = e.target.closest('button, [data-sug]');
+    if (!b) return;
+    if (b.dataset.del) { e.preventDefault(); kwCustom = kwCustom.filter((x) => x.k !== b.dataset.del); saveKw(); return render(); }
+    if (b.dataset.sug) { addCustom(b.dataset.sug); return render(); }
+    if (b.dataset.news) { period.start = shiftDays(period.end, -(+b.dataset.news) + 1); return setPeriod(); }
+    if (b.dataset.law) { period.lawStart = shiftDays(period.end, -(+b.dataset.law) + 1); return setPeriod(); }
+    if (b.dataset.today) { const d = kstToday(), n = Math.round((new Date(period.end) - new Date(period.start)) / 864e5), l = Math.round((new Date(period.end) - new Date(period.lawStart)) / 864e5); period = { end: d, start: shiftDays(d, -n), lawStart: shiftDays(d, -l) }; return setPeriod(); }
+    const act = b.dataset.act;
+    if (act === 'all') { kwOff.clear(); kwCustom.forEach((c) => { c.on = true; }); saveKw(); return render(); }
+    if (act === 'none') { for (const g of KW.groups) for (const k of g.keywords) kwOff.add(k.toLowerCase()); kwCustom.forEach((c) => { c.on = false; }); saveKw(); return render(); }
+    if (act === 'reset') { kwOff = new Set(KW.groups.flatMap((g) => (g.off || []).map((k) => k.toLowerCase()))); kwCustom.forEach((c) => { c.on = false; }); saveKw(); return render(); }
+    if (act === 'add') { addCustom($('#kwAdd').value); return render(); }
+    if (act === 'suggest') {
+      b.disabled = true; b.textContent = '추천 받는 중…';
+      const r = await fetch('/api/boards/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selected: selectedKeywords(), hint: $('#sugHint').value }) }).then((x) => x.json()).catch((x) => ({ error: x.message }));
+      sugAI = r.items || []; sugMsg = r.error ? '추천 실패: ' + r.error : sugAI.length ? `${sugAI.length}개 추천 · 마우스를 올리면 분야와 이유가 보입니다` : '새로 추천할 키워드가 없습니다';
+      return render();
+    }
+    if (b.id === 'runGo') {
+      const kw = selectedKeywords();
+      if (!confirm(`이 조건으로 조사를 시작할까요?\n\n보도·관심 ${period.start} ~ ${period.end}\n법령 ${period.lawStart} ~ ${period.end}\n키워드 ${kw.length}개`)) return;
+      b.disabled = true;
+      const r = await fetch('/api/boards/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...period, keywords: kw }) }).then((x) => x.json());
+      if (r.error) { b.disabled = false; $('#runBox').innerHTML = `<p class="msg err">${esc(r.error)}</p>`; return; }
+      pollRun();
+    }
+  };
+  if ($('#kwAdd')) $('#kwAdd').onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { addCustom(e.target.value); render(); setTimeout(() => $('#kwAdd')?.focus(), 0); } };
+}
+
+// 진행 중인 조사가 있으면 3초마다 상태를 읽어 머리말 배지와 진행 막대를 고친다
+async function pollRun() {
+  if (STATIC) return;
+  clearTimeout(pollTimer);
+  const prev = runState;
+  runState = await fetch('/api/boards/run').then((r) => r.json()).catch(() => null);
+  const r = runState, badge = $('#runBadge');
+  badge.hidden = !(r && r.running);
+  if (r && r.running) { badge.textContent = `조사 중 ${r.pct}%`; badge.onclick = () => { tab = 'search'; render(); }; }
+  if (tab === 'search' && $('#runBox')) { $('#runBox').innerHTML = runBox(); const g = $('#runGo'); if (g) { g.disabled = !!(r && r.running); if (!(r && r.running) && KW) g.textContent = `이 조건으로 조사 실행 (키워드 ${selectedKeywords().length}개)`; } }
+  if (r && r.running) pollTimer = setTimeout(pollRun, 3000);
+  else if (prev && prev.running && r && r.done) { // 방금 끝남: 결과 목록을 새로 읽는다
+    if (!R) location.href = '?run=' + encodeURIComponent(r.id);
+  }
+}
+
 load();
 </script>
 </body>

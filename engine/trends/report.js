@@ -104,6 +104,7 @@ ${Lw.top.map((b) => { const s = sumSent(b.sentiment); return tr([b.rank, `<a hre
 ${pageBreak}
 <h2>7. 방법과 한계</h2>
 <ul>
+${R.keywords?.length ? `<li><b>검색 키워드 ${R.keywords.length}개</b>: 제목에 하나라도 들어 있으면 과학기술 관련 제목으로 모았다(보도·많이 본 뉴스). 법령은 키워드와 관계없이 과방위 소관 법안과 과기정통부·우주항공청·원안위 입법예고를 모았다. 키워드: ${esc(R.keywords.join(', '))}</li>` : ''}
 <li>주제 분류: 제목 핵심어 빈도 → Claude Code가 주제 목록 작성 → 제목마다 주제 하나(근거 낱말 기록). 주제 분류 표본 ${R.review?.classification ?? 30}건을 사람이 확인한다.</li>
 <li>대중 관심은 <b>조회수 자체가 아니다</b>. 과기정통부·정책브리핑·언론사는 조회수를 공개하지 않아, 연합뉴스 '많이 본 뉴스' 순위에 오른 기록을 썼다. 연합뉴스 독자는 전체 국민을 대표하지 않는다.</li>
 ${R.excludedTopics?.topics?.length ? `<li><b>분석에서 뺀 주제</b>: ${esc(R.excludedTopics.topics.join(', '))}. ${esc(R.excludedTopics.reason)} 보도 ${R.excludedTopics.docs}건, 많이 본 뉴스 순위 기사 ${R.excludedTopics.rankedRows}건이 이 주제였고 모든 순위·비중·시사점에서 뺐다.</li>` : ''}
