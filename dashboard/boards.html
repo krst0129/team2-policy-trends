@@ -94,6 +94,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const TABS = [['board', '종합현황판'], ['overview', '시사점·비교'], ['coverage', '보도 수 TOP10'], ['popular', '대중 관심 TOP10'], ['articles', '많이 본 기사 TOP10'], ['laws', '법령 찬반 TOP10'], ['check', '검증·출처']];
 let R = null, runId = '', tab = 'board', covMode = 'all';
+// 공유용 한 장(서버 없이 열림): 만들 때 window.__BOARD__ 에 현황 자료를 넣는다
+const STATIC = window.__BOARD__ || null;
 
 function sumSent(sent) {
   if (!sent) return null;
@@ -105,18 +107,28 @@ function sumSent(sent) {
 const shareBar = (v, max) => `<span class="share" style="width:${Math.max(2, (v / (max || 1)) * 80)}px"></span>`;
 
 async function load() {
+  if (STATIC) {
+    R = STATIC; runId = R.runId || '';
+    $('#run').hidden = true;
+    for (const id of ['html', 'pdf', 'hwpx']) { const f = '현황보고서.' + id, a = $('#dl-' + id); a.classList.toggle('off', !R.files.includes(f)); a.href = f; if (id !== 'html') a.setAttribute('download', f); }
+    return start();
+  }
   const list = await fetch('/api/boards').then((r) => r.json());
   if (!list.length) { $('#view').innerHTML = '<div class="card">아직 분석 결과가 없습니다. <code>node scripts/boards.js</code> 로 만드세요.</div>'; return; }
   runId = new URLSearchParams(location.search).get('run') || list[0];
   $('#run').innerHTML = list.map((x) => `<option ${x === runId ? 'selected' : ''}>${esc(x)}</option>`).join('');
   $('#run').onchange = () => { location.search = '?run=' + encodeURIComponent($('#run').value); };
   R = await fetch('/api/boards/' + encodeURIComponent(runId)).then((r) => r.json());
-  $('#meta').textContent = `보도·관심 ${R.start}~${R.end} · 법령 ${R.lawStart}~${R.end} · 수집 ${new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })}`;
   for (const [id, f] of [['html', '현황보고서.html'], ['pdf', '현황보고서.pdf'], ['hwpx', '현황보고서.hwpx']]) {
     const a = $('#dl-' + id), has = R.files.includes(f);
     a.classList.toggle('off', !has);
     a.href = `/api/boards/${encodeURIComponent(runId)}/file?name=${encodeURIComponent(f)}${id === 'html' ? '' : '&download'}`;
   }
+  start();
+}
+
+function start() {
+  $('#meta').textContent = `보도·관심 ${R.start}~${R.end} · 법령 ${R.lawStart}~${R.end} · 수집 ${new Date(R.collectedAt).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' })}`;
   $('#tabs').innerHTML = TABS.map(([id, t]) => `<button data-t="${id}">${t}</button>`).join('');
   $('#tabs').onclick = (e) => { if (e.target.dataset.t) { tab = e.target.dataset.t; render(); } };
   render();
@@ -289,7 +301,7 @@ function check() {
   const S = R.sources || [];
   return `<div class="grid2"><div class="card"><h2>주제 분류 표본 확인</h2><p class="basis">AI가 붙인 주제를 보지 않고 제목마다 맞는 주제를 고르세요. 고른 뒤에 AI 주제가 보이고 일치율이 계산됩니다.</p><div id="cr">불러오는 중…</div></div>
   <div class="card"><h2>찬반 판정 표본 검토</h2><p class="basis">법령 의견 30건을 사람이 다시 판정해 AI 판정 일치율을 냅니다.</p>
-  ${R.hasStanceReview ? `<a class="btn" style="background:#22303f;color:#fff;padding:6px 12px;border-radius:6px" href="/review.html?run=${encodeURIComponent(runId)}" target="_blank">찬반 표본 검토 열기</a>` : '<span class="muted">판정 표본 없음</span>'}
+  ${STATIC ? '<span class="muted">표본 검토는 팀 로컬 대시보드(localhost)에서 합니다.</span>' : R.hasStanceReview ? `<a class="btn" style="background:#22303f;color:#fff;padding:6px 12px;border-radius:6px" href="/review.html?run=${encodeURIComponent(runId)}" target="_blank">찬반 표본 검토 열기</a>` : '<span class="muted">판정 표본 없음</span>'}
   <h2 style="margin-top:18px">출처별 수집 범위</h2><table class="src"><tr><th>출처</th><th>구분</th><th>범위</th><th>제목</th><th>과학기술</th></tr>
   ${S.map((s) => `<tr><td>${esc(s.outlet)}</td><td>${s.kind === 'gov' ? '정부' : '언론'}</td><td>${s.error ? '<span class="warn">수집 오류</span>' : s.full ? '기간 전체' : `<span class="warn">일부(${s.since}부터)</span>`}</td><td class="num">${s.total ?? '-'}</td><td class="num">${s.st ?? '-'}</td></tr>`).join('')}
   <tr><td>연합뉴스 많이 본 뉴스</td><td>대중 관심</td><td>${R.popularMeta.days}일 × ${esc(R.popularMeta.sections.join('·'))}${R.popularMeta.missing.length ? ` <span class="warn">(못 읽은 날 ${R.popularMeta.missing.length}일)</span>` : ''}</td><td class="num">${R.boards.popularity.rankedRows}</td><td class="num">${R.boards.popularity.stRows}</td></tr></table>
@@ -299,6 +311,7 @@ function check() {
 }
 
 async function loadClassifyReview(body) {
+  if (STATIC) { $('#cr').innerHTML = '<span class="muted">표본 확인은 팀 로컬 대시보드(localhost)에서 합니다.</span>'; return; }
   const url = `/api/boards/${encodeURIComponent(runId)}/classify-review`;
   const s = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
   const opts = [...s.topics, '해당 없음'];
