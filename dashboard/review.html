@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>표본 사람 검토 — 과학기술정책 대중 동향</title>
+<link rel="stylesheet" href="styles.css">
+<style>
+  .rv-wrap { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  .rv-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .rv-score { font-size: 15px; }
+  .rv-score strong { font-size: 22px; }
+  .rv-item { border: 1px solid #d8dde3; border-radius: 8px; padding: 14px 16px; margin: 12px 0; background: #fff; }
+  .rv-meta { font-size: 13px; color: #5b6470; margin-bottom: 6px; }
+  .rv-text { white-space: pre-wrap; line-height: 1.6; margin: 6px 0 10px; }
+  .rv-btns button { margin-right: 6px; padding: 6px 14px; border: 1px solid #aab3bd; background: #fff; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .rv-btns button.on { background: #1f4e79; color: #fff; border-color: #1f4e79; }
+  .rv-ai { font-size: 13px; margin-top: 8px; }
+  .rv-ai.same { color: #1b6e3a; } .rv-ai.diff { color: #a33a2b; }
+  .rv-note { font-size: 13px; color: #5b6470; }
+</style>
+</head>
+<body>
+<div class="rv-wrap">
+  <div class="rv-head">
+    <h1>표본 사람 검토</h1>
+    <div class="rv-score" id="score"></div>
+  </div>
+  <p class="rv-note">각 글이 <b>해당 정책</b>에 대해 긍정인지 부정인지 판정하세요. 정책과 관계없거나 판단할 수 없으면 '제외'입니다. AI 판정은 내가 판정한 뒤에만 보입니다. 판정은 저장되고 바꿀 수 있습니다.</p>
+  <label class="rv-note">검토자 <input id="reviewer" placeholder="이름 또는 GitHub 아이디" size="20"></label>
+  <div id="list"></div>
+</div>
+<script>
+const run = new URLSearchParams(location.search).get('run');
+const SRC = { youtube: '유튜브 댓글', assembly: '국회입법예고 의견', lawmaking: '국민참여입법센터 의견', clien: '클리앙' };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rv = document.getElementById('reviewer');
+rv.value = localStorage.getItem('reviewer') || '';
+rv.onchange = () => localStorage.setItem('reviewer', rv.value.trim());
+
+function render(st) {
+  const pct = st.agreementPct == null ? '-' : st.agreementPct + '%';
+  document.getElementById('score').innerHTML = `검토 ${st.reviewed}/${st.total}건 · AI와 일치 <strong>${pct}</strong> <span class="rv-note">(목표 ${st.target}%)</span>`;
+  document.getElementById('list').innerHTML = st.items.map((it) => `
+    <div class="rv-item">
+      <div class="rv-meta">${it.idx + 1}. 정책 <b>${esc(it.policy)}</b> · ${esc(SRC[it.source] || it.source)} · <a href="${esc(it.url)}" target="_blank" rel="noopener">원문</a></div>
+      <div class="rv-text">${esc(it.text.slice(0, 800))}${it.text.length > 800 ? '…' : ''}</div>
+      <div class="rv-btns">${['긍정', '부정', '제외'].map((l) => `<button data-idx="${it.idx}" data-l="${l}" class="${it.human === l ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${it.human ? `<div class="rv-ai ${it.human === it.ai ? 'same' : 'diff'}">AI 판정: ${esc(it.ai)}${it.aiReason ? ' (' + esc(it.aiReason) + ')' : ''} — ${it.human === it.ai ? '일치' : '불일치'}</div>` : ''}
+    </div>`).join('') || '<p>표본이 없습니다. 먼저 scripts/analyze.js 로 분석을 실행하세요.</p>';
+}
+
+async function load() {
+  if (!run) { document.getElementById('list').innerHTML = '<p>주소에 ?run=분석폴더이름 이 필요합니다.</p>'; return; }
+  const r = await fetch(`/api/trends/${encodeURIComponent(run)}/review`);
+  if (!r.ok) { document.getElementById('list').textContent = '분석을 찾지 못했습니다: ' + run; return; }
+  render(await r.json());
+}
+
+document.getElementById('list').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-idx]');
+  if (!b) return;
+  const label = b.classList.contains('on') ? null : b.dataset.l; // 다시 누르면 취소
+  const r = await fetch(`/api/trends/${encodeURIComponent(run)}/review`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idx: +b.dataset.idx, label, reviewer: rv.value.trim() }) });
+  if (r.ok) render(await r.json());
+});
+load();
+</script>
+</body>
+</html>

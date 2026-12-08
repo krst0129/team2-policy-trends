@@ -187,6 +187,7 @@ export async function translateKeywords(keywords, workDir, log) {
 }
 
 const DIRECT = { koreakr, naver, google, gdelt, fedreg, govuk };
+export { koreakr, naver }; // v3 보도량 수집(engine/trends/)에서 재사용
 
 export async function collectRegion(region, inputs, sources, groups, { workDir, log, claudeOk, onProgress = () => {} }) {
   const enabled = new Set(inputs.groups);
