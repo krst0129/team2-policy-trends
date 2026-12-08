@@ -89,7 +89,7 @@ writeJson(path.join(runDir, '원자료', '판정.json'), judgedByPolicy);
 // 표본 30건 (정책 이름으로 보이도록)
 const nameOf = Object.fromEntries(top.map((p) => [p.id, p.name]));
 const sample = drawSample(Object.fromEntries(Object.entries(judgedByPolicy).map(([id, v]) => [nameOf[id], v])), 30);
-if (sample.length) saveSample(runDir, sample);
+if (sample.length && !saveSample(runDir, sample)) log('표본: 사람 판정이 있어 기존 표본을 그대로 씀');
 
 const result = {
   createdAt: new Date().toISOString(), start, end, collectedAt: stage1.collectedAt, top: TOP,
