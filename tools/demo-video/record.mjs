@@ -89,15 +89,19 @@ async function smoothScroll(to, ms = 900) {
 async function typeText(s) { for (const ch of s) { await send('Input.insertText', { text: ch }); await sleep(110); } }
 async function key(k, code, vk) { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk }); }
 const tabBtn = (t) => ({ sel: `#tabs button[data-t="${t}"]` });
+const at = (t0, sec) => sleep(Math.max(0, t0 + sec * 1000 - Date.now())); // 장면 시작 뒤 sec초까지 기다림
 
 // ---- 장면별 동작 ----
 const ACT = {
-  s01: async () => { await sleep(1500); for (let i = 0; i < 5; i++) { await hover({ sel: '.kpi', nth: i }, 650); await sleep(1100); } },
+  s01: async (t0) => { await at(t0, 0.8); await hover({ sel: 'header h1', fixed: 1 }, 800); await at(t0, 4.5); await hover({ sel: '.kpi', nth: 1 }, 700); await at(t0, 7); await hover({ sel: '.kpi', nth: 2 }, 600); },
+  s01b: async (t0) => { const T = { ...tabBtn('coverage'), fixed: 1 }; await at(t0, 1.2); await hover({ ...tabBtn('coverage'), fixed: 1 }, 600); await at(t0, 4.6); await hover({ ...tabBtn('popular'), fixed: 1 }, 500); await at(t0, 6.6); await hover({ ...tabBtn('articles'), fixed: 1 }, 500); await at(t0, 9.4); await hover({ ...tabBtn('laws'), fixed: 1 }, 600); },
   s02: async () => { await hover({ sel: '.kpi', nth: 0 }, 600); await sleep(2500); await moveTo(1500, 700, 500); await smoothScroll(await ev(`document.querySelector('.card svg').getBoundingClientRect().top + scrollY - 140`), 2200); await sleep(1500); },
-  s03: async () => { const S = { root: 'svg', rootNth: 0, sel: 'text', dx: 40 }; await hover({ ...S, text: 'AI 산업 확산' }, 700); await sleep(3200); await hover({ ...S, text: '개인정보·사이버보안', nth: 1 }, 800); await sleep(3000); await hover({ ...S, text: 'AI 인프라·데이터센터' }, 800); await sleep(3500); },
+  s03: async () => { const S = { root: 'svg', rootNth: 0, sel: 'text', dx: 40 }; await hover({ ...S, text: 'AI 산업 확산' }, 700); await sleep(2400); await hover({ ...S, text: '개인정보·사이버보안', nth: 1 }, 700); await sleep(2600); await hover({ ...S, text: 'AI 인프라·데이터센터' }, 700); },
   s04: async () => { await click(tabBtn('coverage')); await smoothScroll(0, 300); await sleep(1500); await click({ sel: '.toggle button[data-m="gov"]' }); await sleep(2200); await click({ sel: '.toggle button[data-m="press"]' }); },
   s05: async () => { await click(tabBtn('articles')); await smoothScroll(0, 300); await sleep(900); await hover({ sel: 'a.open', nth: 0 }, 700); await sleep(1400); await hover({ sel: 'a.open', nth: 1 }, 500); },
-  s06: async () => { await click(tabBtn('laws')); await smoothScroll(0, 300); await sleep(900); await hover({ sel: '.lawsum', nth: 0, dx: 120 }, 700); await sleep(2300); await hover({ sel: '.bar', nth: 0 }, 600); await sleep(1600); await click({ sel: 'tr.click td.num', nth: 0 }); await sleep(600); await smoothScroll(await ev('scrollY') + 300, 1500); },
+  s06: async (t0) => { await click(tabBtn('laws')); await smoothScroll(0, 300); await at(t0, 2.2); await hover({ sel: '.lawsum', nth: 0, dx: 160 }, 700); await at(t0, 5);
+    const y = await ev(`document.querySelectorAll('tr.click')[5].getBoundingClientRect().top + scrollY - 330`); await moveTo(1500, 700, 400); await smoothScroll(y, 1900);
+    await hover({ sel: 'tr.click .bar', nth: 5 }, 700); await at(t0, 10.3); await click({ sel: 'tr.click > td:first-child', nth: 5 }); await sleep(700); await smoothScroll(await ev('scrollY') + 170, 1200); await hover({ sel: 'tr.detail td', nth: 0, dx: 260 }, 800); await sleep(1200); await hover({ sel: 'tr.click .bar', nth: 5 }, 900); },
   s07: async () => { await click(tabBtn('overview')); await smoothScroll(0, 300); await sleep(900); await smoothScroll(500, 1600); await sleep(700); await smoothScroll(0, 600); await hover({ sel: '#dl-pdf', fixed: 1 }, 800); await sleep(1100); await hover({ sel: '#dl-hwpx', fixed: 1 }, 500); },
   s08: async () => { await click(tabBtn('search')); await smoothScroll(0, 300); await sleep(900); await click({ sel: 'button[data-news="30"]' }); await sleep(500); await click({ sel: 'button[data-law="182"]' }); await sleep(600);
     await click({ sel: 'input[data-grp="5"]' }); await sleep(800); await click({ sel: '#kwAdd' }); await typeText('연구보안'); await key('Enter', 'Enter', 13); await sleep(700);
@@ -111,7 +115,7 @@ await sleep(500);
 for (const s of scenes) {
   const t0 = Date.now(); marks.push({ id: s.id, t: t0 });
   console.log(s.id, dur[s.id]);
-  await ACT[s.id]();
+  await ACT[s.id](t0);
   const left = t0 + dur[s.id] * 1000 - Date.now();
   if (left > 0) await sleep(left); else console.log(`  ${s.id} 동작이 ${(-left / 1000).toFixed(1)}초 넘침`);
 }
