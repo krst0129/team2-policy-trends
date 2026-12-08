@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { ROOT, RUNS, readJson, config, loadEnv, tallyReasons as tally } from './util.js';
 import { createRun, resumeRegion, cancelHandoff, getStatus, listRuns, startExport, exportStatus, handoffIssueDraft, claudeInfo, maybePublish } from './pipeline.js';
 import { exportCaps } from './export.js';
-import { reviewState, setLabel } from './trends/review.js';
+import { reviewState, setLabel, classifyState, setClassifyLabel } from './trends/review.js';
 import { keywordConfig, defaultKeywords, frequentCandidates, suggestKeywords } from './trends/keywords.js';
 import { startBoardRun, boardRunStatus } from './trends/boardRun.js';
 
@@ -90,7 +90,7 @@ async function api(req, res, url) {
     if (!tid || !fs.existsSync(path.join(RUNS, tid))) return send(res, 404, { error: '없는 분석' });
     const dir = path.join(RUNS, tid);
     if (!p[3] && m === 'GET') return send(res, 200, readJson(path.join(dir, '분석결과.json')));
-    if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir));
+    if (p[3] === 'review' && m === 'GET') return send(res, 200, reviewState(dir, url.searchParams.get('reviewer') || ''));
     if (p[3] === 'review' && m === 'POST') { const b = await readBody(req); try { return send(res, 200, setLabel(dir, Number(b.idx), b.label ?? null, b.reviewer)); } catch (e) { return send(res, 400, { error: e.message }); } }
   }
   // v3 현황 넷 + 보고서 (scripts/boards.js 결과)
@@ -120,18 +120,11 @@ async function api(req, res, url) {
       return send(res, 200, fs.readFileSync(path.join(dir, name)), MIME[path.extname(name)] || 'application/octet-stream', dl);
     }
     // 주제 분류 표본 사람 확인 (사람 판정만 저장, AI 주제는 판정 뒤에 보여 준다)
+    // 검토자마다 주제분류검토/<검토자>.json 에 따로 저장한다(서로 덮어쓰지 않음).
     if (p[3] === 'classify-review') {
-      const f = path.join(dir, '주제분류_표본.json');
-      const s = readJson(f, { topics: [], items: [] });
-      if (m === 'POST') {
-        const b = await readBody(req);
-        const it = s.items.find((x) => x.idx === Number(b.idx));
-        if (!it || !(b.label === null || b.label === '해당 없음' || s.topics.includes(b.label))) return send(res, 400, { error: '잘못된 판정' });
-        it.human = b.label; fs.writeFileSync(f, JSON.stringify(s, null, 2), 'utf8');
-      }
-      const done = s.items.filter((x) => x.human);
-      return send(res, 200, { topics: s.topics, items: s.items.map((x) => ({ idx: x.idx, title: x.title, url: x.url, outlet: x.outlet, human: x.human, ...(x.human && { ai: x.ai }) })),
-        reviewed: done.length, agree: done.filter((x) => x.human === x.ai).length, rate: done.length ? Math.round((done.filter((x) => x.human === x.ai).length / done.length) * 1000) / 10 : null });
+      if (m === 'GET') return send(res, 200, classifyState(dir, url.searchParams.get('reviewer') || ''));
+      const b = await readBody(req);
+      try { return send(res, 200, setClassifyLabel(dir, Number(b.idx), b.label ?? null, b.reviewer)); } catch (e) { return send(res, 400, { error: e.message }); }
     }
   }
   if (p[1] === 'git' && p[2] === 'pull' && m === 'POST') { const r = git('pull', '--ff-only'); return send(res, r.status === 0 ? 200 : 500, { out: (r.stdout + r.stderr).slice(0, 500) }); }

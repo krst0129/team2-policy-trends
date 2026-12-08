@@ -333,7 +333,7 @@ function laws() {
 
 function check() {
   const S = R.sources || [];
-  return `<div class="grid2"><div class="card"><h2>주제 분류 표본 확인</h2><p class="basis">AI가 붙인 주제를 보지 않고 제목마다 맞는 주제를 고르세요. 고른 뒤에 AI 주제가 보이고 일치율이 계산됩니다.</p><div id="cr">불러오는 중…</div></div>
+  return `<div class="grid2"><div class="card"><h2>주제 분류 표본 확인</h2><p class="basis">AI가 붙인 주제를 보지 않고 제목마다 맞는 주제를 고르세요. 고른 뒤에 AI 주제가 보이고 일치율이 계산됩니다. 판정은 검토자마다 따로 저장되고, 다른 검토자의 판정은 보이지 않습니다.</p><div id="cr">불러오는 중…</div></div>
   <div class="card"><h2>찬반 판정 표본 검토</h2><p class="basis">법령 의견 30건을 사람이 다시 판정해 AI 판정 일치율을 냅니다.</p>
   ${STATIC ? '<span class="muted">표본 검토는 팀 로컬 대시보드(localhost)에서 합니다.</span>' : R.hasStanceReview ? `<a class="btn" style="background:#22303f;color:#fff;padding:6px 12px;border-radius:6px" href="/review.html?run=${encodeURIComponent(runId)}" target="_blank">찬반 표본 검토 열기</a>` : '<span class="muted">판정 표본 없음</span>'}
   <h2 style="margin-top:18px">출처별 수집 범위</h2><table class="src"><tr><th>출처</th><th>구분</th><th>범위</th><th>제목</th><th>과학기술</th></tr>
@@ -345,16 +345,36 @@ function check() {
   </div></div>`;
 }
 
+// 주제 분류 표본 확인: 검토자마다 따로 저장(찬반 검토 화면과 같은 검토자 이름을 쓴다)
+const pctCi = (x) => x.agreementPct == null ? '-' : `${x.agreementPct}%` + (x.ci95 ? ` <span class="muted">(95% 구간 ${x.ci95[0]}~${x.ci95[1]}%)</span>` : '');
+function reviewStats(s) {
+  const td = 'style="padding:3px 8px;border-bottom:1px solid var(--line)"', num = 'style="padding:3px 8px;border-bottom:1px solid var(--line);text-align:right"';
+  const rows = s.reviewers.map((r) => `<tr><td ${td}>${esc(r.name)}${r.name === s.reviewer ? ' (나)' : ''}</td><td ${num}>${r.reviewed}/${s.total}</td><td ${td}>${pctCi(r)}</td><td ${num}>${r.kappa ?? '-'}</td></tr>`).join('');
+  const pairs = s.between.map((b) => `<tr><td ${td}>${esc(b.a)} ↔ ${esc(b.b)}</td><td ${num}>${b.compared}건</td><td ${td}>${pctCi(b)}</td><td ${num}>${b.kappa ?? '-'}</td></tr>`).join('');
+  return (rows ? `<table style="border-collapse:collapse;margin:6px 0"><tr><th ${td}>검토자</th><th ${td}>확인</th><th ${td}>AI와 일치 (목표 ${s.target}%)</th><th ${td}>kappa</th></tr>${rows}</table>` : '') +
+    (pairs ? `<table style="border-collapse:collapse;margin:6px 0"><tr><th ${td}>검토자끼리</th><th ${td}>둘 다 확인</th><th ${td}>일치</th><th ${td}>kappa</th></tr>${pairs}</table>` : '') +
+    (rows ? '<p class="muted">kappa는 우연히 같을 확률을 뺀 일치도입니다(1 = 완전 일치, 0 = 우연 수준).</p>' : '');
+}
 async function loadClassifyReview(body) {
   if (STATIC) { $('#cr').innerHTML = '<span class="muted">표본 확인은 팀 로컬 대시보드(localhost)에서 합니다.</span>'; return; }
+  const who = (localStorage.getItem('reviewer') || '').trim();
   const url = `/api/boards/${encodeURIComponent(runId)}/classify-review`;
-  const s = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+  const r = await fetch(body ? url : `${url}?reviewer=${encodeURIComponent(who)}`, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, reviewer: who }) } : {});
+  if (!r.ok) { alert('저장하지 못했습니다: ' + ((await r.json().catch(() => ({}))).error || r.status)); return; }
+  const s = await r.json();
   const opts = [...s.topics, '해당 없음'];
-  $('#cr').innerHTML = `<p><b>확인 ${s.reviewed}/${s.items.length}건</b>${s.rate !== null ? ` · AI와 일치 ${s.agree}건 (${s.rate}%)` : ''}</p>` +
+  const me = s.reviewers.find((x) => x.name === s.reviewer);
+  $('#cr').innerHTML = `<p>검토자 <input id="crWho" value="${esc(who)}" placeholder="이름 또는 GitHub 아이디" size="18"> ${s.reviewer ? `<b>내 확인 ${me ? me.reviewed : 0}/${s.total}건</b>${me && me.agreementPct != null ? ` · AI와 일치 ${me.agree}건 (${me.agreementPct}%)` : ''}` : '<span class="warn">검토자 이름을 먼저 적으세요</span>'}</p>` + reviewStats(s) +
     s.items.map((x) => `<div class="cr" style="border-top:1px solid var(--line);padding:6px 0"><a href="${esc(x.url)}" target="_blank">${esc(x.title)}</a> <span class="muted">${esc(x.outlet || '')}</span><br>
     ${opts.map((o) => `<button data-i="${x.idx}" data-l="${esc(o)}" class="${x.human === o ? 'on' : ''}">${esc(o)}</button>`).join('')}
     ${x.human ? `<br><span class="muted">AI: ${esc(x.ai)} ${x.ai === x.human ? '✔ 일치' : '✘ 불일치'}</span>` : ''}</div>`).join('');
-  $('#cr').onclick = (e) => { const b = e.target.closest('button[data-i]'); if (b) loadClassifyReview({ idx: +b.dataset.i, label: b.dataset.l }); };
+  $('#crWho').onchange = (e) => { localStorage.setItem('reviewer', e.target.value.trim()); loadClassifyReview(); };
+  $('#cr').onclick = (e) => {
+    const b = e.target.closest('button[data-i]');
+    if (!b) return;
+    if (!(localStorage.getItem('reviewer') || '').trim()) { $('#crWho').focus(); alert('검토자 이름을 먼저 적으세요. 판정은 검토자마다 따로 저장됩니다.'); return; }
+    loadClassifyReview({ idx: +b.dataset.i, label: b.classList.contains('on') ? null : b.dataset.l }); // 다시 누르면 취소
+  };
 }
 // ---------- 새 조사: 기간·검색 키워드 고르기, 실행, 진행률 ----------
 const LS = { off: 'radar.kw.off', custom: 'radar.kw.custom', period: 'radar.period' };

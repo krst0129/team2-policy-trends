@@ -10,7 +10,7 @@
 //       [--per-source 60]           정책·출처마다 판정할 서로 다른 글 수 한도
 // 결과: runs/<시각>_대중동향/
 //   분석결과.json  순위·지표·비율·이유 유형·짧은 인용(80자)과 링크 — 이름·연락처 없음, 올려도 됨
-//   표본검토.json  사람 판정만 — 올려도 됨
+//   표본검토/      검토자별 사람 판정(검토자 이름.json) — 원문이 없어 올려도 됨
 //   원자료/        수집 원문·판정 원문·표본 원문 — .gitignore 대상
 import fs from 'node:fs';
 import path from 'node:path';
@@ -89,7 +89,7 @@ writeJson(path.join(runDir, '원자료', '판정.json'), judgedByPolicy);
 // 표본 30건 (정책 이름으로 보이도록)
 const nameOf = Object.fromEntries(top.map((p) => [p.id, p.name]));
 const sample = drawSample(Object.fromEntries(Object.entries(judgedByPolicy).map(([id, v]) => [nameOf[id], v])), 30);
-if (sample.length) saveSample(runDir, sample);
+if (sample.length && !saveSample(runDir, sample)) log('표본: 사람 판정이 있어 기존 표본을 그대로 씀');
 
 const result = {
   createdAt: new Date().toISOString(), start, end, collectedAt: stage1.collectedAt, top: TOP,

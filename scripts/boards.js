@@ -18,7 +18,7 @@ import { yonhapRanked } from '../engine/trends/popular.js';
 import { buildTopics, classify, classificationSample } from '../engine/trends/topics.js';
 import { scienceLaws, billContent } from '../engine/trends/laws.js';
 import { judge, summarize } from '../engine/trends/sentiment.js';
-import { drawSample, saveSample } from '../engine/trends/review.js';
+import { drawSample, saveSample, saveClassifySample } from '../engine/trends/review.js';
 import { coverageBoard, popularityBoard, topArticles, lawBoard, gaps, insights, checkInsight, summarizeBills } from '../engine/trends/boards.js';
 import { reportHtml, sumSent, slopeSvg } from '../engine/trends/report.js';
 import { toPdf, toHwpx, exportCaps } from '../engine/export.js';
@@ -126,11 +126,10 @@ log('법령 TOP' + TOP + ': ' + lawsBoard.top.map((b) => `${b.rank}.${b.title.sl
 // 표본: 찬반 30건(기존 검토 화면), 주제 분류 30건
 const nameOf = Object.fromEntries(laws.top.map((b) => [b.id, b.title]));
 const sample = drawSample(Object.fromEntries(Object.entries(judged).map(([id, v]) => [nameOf[id], v.judged])), 30);
-if (sample.length && !fs.existsSync(path.join(runDir, '표본검토.json'))) saveSample(runDir, sample);
-const csFile = path.join(runDir, '주제분류_표본.json');
-// 표본에 아직 사람 판정이 없으면 제외 주제를 뺀 기준으로 다시 뽑는다
-const csOld = readJson(csFile, null);
-if (!csOld || !csOld.items.some((x) => x.human)) writeJson(csFile, { topics: topics.map((t) => t.name), items: classificationSample(docs, topics, 30) });
+// 사람 판정이 하나라도 있으면(어느 검토자든) 표본을 다시 뽑지 않는다. 다시 뽑으면 판정이 다른 글을 가리키게 된다.
+if (sample.length && !saveSample(runDir, sample)) log('찬반 표본: 사람 판정이 있어 기존 표본을 그대로 씀');
+// 주제 분류 표본도 같다. 아직 판정이 없으면 제외 주제를 뺀 기준으로 다시 뽑는다.
+if (!saveClassifySample(runDir, topics.map((t) => t.name), classificationSample(docs, topics, 30))) log('주제 분류 표본: 사람 판정이 있어 기존 표본을 그대로 씀');
 
 // 시사점
 const facts = {
