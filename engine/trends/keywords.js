@@ -24,6 +24,8 @@ export function keywordMatcher(list) {
 
 // 추천 후보: 최근 결과의 주제별 핵심어(분석에서 뺀 주제 제외) 중, 지금 고른 키워드로는 잡히지 않는 말.
 // 고른 키워드가 후보 안에 들어 있으면(예: '데이터' → '데이터센터') 넣어도 결과가 같으므로 뺀다.
+// 두 글자 한국어 낱말(현장·성과·대학 등)은 너무 넓어 빼고, 세 글자 이상이거나 영문이 든 말만 남긴다.
+// 일반 뉴스(많이 본 뉴스 중 과학기술이 아닌 제목)에 더 자주 나오는 말도 뺀다.
 // count: 최근 결과의 과학기술 제목(보도·많이 본 뉴스)에서 그 말이 나온 제목 수
 // 이미 고른 키워드로 잡히는 말인가 (고른 키워드의 낱말이 모두 들어 있으면 넣어도 결과가 같다)
 export function coveredBy(selected) {
@@ -43,8 +45,14 @@ export function frequentCandidates(selected, n = 30) {
   const titles = [...(readJson(path.join(dir, '원자료', '1_제목.json'), {}).docs || []).map((d) => d.title), ...new Set((R.boards?.articles?.all || []).map((a) => a.title))];
   const words = [...new Set((R.topics || []).flatMap((t) => t.keywords || []).map((w) => String(w).trim()))]
     .filter((w) => w.length >= 2 && w.length <= 20 && !BROAD.has(w) && !covered(w) && !ex.some((re) => re.test(w)));
-  const items = words.map((w) => ({ keyword: w, count: titles.filter((t) => t.toLowerCase().includes(w.toLowerCase())).length }))
-    .sort((a, b) => b.count - a.count).slice(0, n);
+  const isST = keywordMatcher(selected);
+  const rankCache = readJson(path.join(RUNS, '_누적', '원자료', '연합뉴스_많이본뉴스.json'), { days: {} });
+  const general = [...new Set(Object.values(rankCache.days).flatMap((d) => Object.values(d).flat().map((x) => x.title)))].filter((t) => !isST(t));
+  const has = (list, w) => list.filter((t) => t.toLowerCase().includes(w.toLowerCase())).length;
+  const items = words.filter((w) => (w.replace(/\s/g, '').length >= 3 || /[A-Za-z]/.test(w)) && !/^[\d.,]+/.test(w))
+    .map((w) => ({ keyword: w, count: has(titles, w), general: has(general, w) }))
+    .filter((x) => x.count > 0 && x.general <= x.count)
+    .sort((a, b) => b.count - a.count).slice(0, n).map(({ keyword, count }) => ({ keyword, count }));
   return { run: runs[0], period: R.start && `${R.start}~${R.end}`, items };
 }
 
